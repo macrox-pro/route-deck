@@ -15,7 +15,7 @@ Context may be compressed or lost. Prior chat is untrusted. Re-read after long g
 5. Related ADR under `docs/decisions/` and contracts under `docs/contracts/`
 6. `docs/engineering/golang.md`, `testing.md`, `cursor-workflow.md` when touching Go, tests, or agent workflow
 7. Matching packet in `docs/prompts/`
-8. The code and tests you will change
+8. The code and tests you will change — prefer **Codegraph** (`codegraph_explore`, `projectPath` = this repo root) over a Grep+Read loop when locating symbols, flows, or blast radius. Treat returned source as already read; do not re-open those files unless you need lines outside the returned span. Fall back to Grep/Read when Codegraph is unavailable or the index misses the area.
 
 Then change code. MUST NOT start from chat memory alone. MUST NOT `@` every file under `docs/project/tasks/` in one session. DONE history is `docs/project/COMPLETED.md` (one-liners only; open on owner request).
 
@@ -35,15 +35,16 @@ If code disagrees with an Accepted ADR: record the gap and propose a new ADR. MU
 
 ```text
 Recover Context
-  -> Select READY Task
-  -> Understand Code + Contracts
-  -> Plan (Plan Mode if multi-file / unclear)
-  -> Implement (minimal scope)
-  -> Verify (tests + golangci-lint + listed commands)
-  -> Review (boundaries, fail-open, naming, no one-off helpers)
-  -> Update Docs / HANDOFF / STATUS
-  -> Prepare owner commit (diff + message)
-  -> Next Loop
+ -> Select READY Task
+ -> Understand Code + Contracts (prefer Codegraph)
+ -> Architecture Mode when structure / boundaries / contracts need design (docs only; no product code)
+ -> Plan (Plan Mode for implementation when protection / unclear / multi-package; skip for clear bugfixes and small improvements)
+ -> Implement (minimal scope)
+ -> Verify (tests + golangci-lint + listed commands)
+ -> Review (boundaries, fail-open, naming, no one-off helpers)
+ -> Update Docs / HANDOFF / STATUS
+ -> Prepare owner commit (diff + message)
+ -> Next Loop
 ```
 
 Agents MUST NOT `git commit`, `git push`, or `git commit --amend`. Prepare a diff summary and a suggested message only. The owner commits.
@@ -59,7 +60,7 @@ Run at the end of every Loop. A step without evidence fails the Loop.
 | Recover | STATUS + HANDOFF + task ID read this session; `@` paths used or listed | Starting from chat memory only |
 | Select | Task status was READY; dependencies clear | Working a TODO/BLOCKED task without an explicit claim; starting another `RD-*` while `golangci-lint run ./...` is FAIL and the task has no owner waiver |
 | Understand | Touched contracts/ADRs named; current vs desired stated | Coding without citing the owner of the behavior |
-| Plan | Open questions closed with the owner before plan text; Plan Mode plan written or accepted; follow-AGENTS.md item; segmented todos; DoD present | Planning while product questions are open; inventing closed lists in the plan; multi-file edits with no plan; missing follow-AGENTS.md; two coarse todos; missing DoD |
+| Plan | Open questions closed before any plan text; when Plan Mode applies: plan written or accepted with follow-AGENTS.md, segmented todos, DoD | Planning while product questions are open; inventing closed lists; architecture / ProxyBridge / protection work with no plan; missing follow-AGENTS.md / coarse todos / DoD when Plan Mode applies |
 | Implement | Diff matches Scope only; naming and extract rules held | Scope creep, one-off helper sprawl, invented APIs |
 | Verify | Exact commands + PASS/FAIL/NOT RUN in HANDOFF | “should work”; unrun lint or tests; a plan whose Verification omits `golangci-lint run ./...`; a recorded lint FAIL treated as a finished loop |
 | Review | Explicit check: no Direct fallback; GORM boundaries; secrets; owner-commit rule | Skipping review on protection or network changes |
@@ -159,11 +160,33 @@ Verify library APIs against **`vendor/`** (then installed module docs) before us
 
 | Mode | When |
 | --- | --- |
-| Plan Mode | Multi-file work, architecture, ProxyBridge or protection changes, more than one package — only after open questions are closed |
-| Agent | Execute an accepted plan or a READY `RD-*` across files |
+| Architecture Mode | Design or revise structure, boundaries, domain model, contracts, or ADRs — **docs and decisions only**, no product code |
+| Plan Mode | Implementation plan after decisions are closed: ProxyBridge / protection / unclear multi-package code work |
+| Agent | Execute an accepted plan or a READY `RD-*`; also clear bug fixes and small improvements without a prior plan |
 | Inline edit | Single-file fix after the task is understood |
 
-Skip Plan Mode only for a one-line change the owner explicitly requested.
+### Architecture Mode
+
+Use when the work is **architecture, not code**: layering, package boundaries, aggregates, Apply/lifecycle semantics, contract or ADR drafts, maps in `ARCHITECTURE.md` / `docs/architecture/`.
+
+- Prefer Codegraph to recover the current shape before proposing changes.
+- Output: open questions for the owner, proposed diagrams/doc diffs, draft ADRs or contract edits. MUST NOT invent closed lists or product words while questions are open.
+- MUST NOT change Go, React, generated bindings, or other product code in this mode. Implementation is a later Plan Mode / Agent loop after the owner accepts.
+- Draft ≠ Accepted. An Accepted ADR or contract still wins over chat. Changing an Accepted ADR requires a **new** ADR.
+- Packet: `docs/prompts/architecture-mode.md`.
+
+Order when structure is unclear: **clarify → Architecture Mode → owner accepts → Plan Mode (if coding) → implement**.
+
+### Skip Plan Mode
+
+Skip Plan Mode when all of the following hold:
+
+- Bug fix or small improvement (including modest multi-file edits)
+- Goal and desired behavior are clear from the owner, READY task, or an obvious defect
+- No open product or contract questions
+- Change does not alter architecture, ProxyBridge semantics, or protection / fail-open behavior
+
+Still use Plan Mode for ProxyBridge, protection, or when implementation scope or blast radius is unclear. Prefer Codegraph before editing. If the **design** itself is unclear, use Architecture Mode first — do not paper over it inside a Plan Mode implementation plan.
 
 ### Plan gate (before any plan text)
 
@@ -191,9 +214,9 @@ Packet: `docs/prompts/plan-mode.md`.
 
 ## Ambiguity
 
-Order is fixed: **clarify → owner answers → plan → implement**.
+Order is fixed: **clarify → owner answers → (Architecture Mode if structure) → plan → implement**.
 
-If a decision is not in `CONCEPTION.md`, an Accepted ADR, a contract, or the READY task: **stop and ask the owner before planning**. Do not draft a plan, backlog task body, or closed list until the answer exists. Coding under open ambiguity is also forbidden.
+If a decision is not in `CONCEPTION.md`, an Accepted ADR, a contract, or the READY task: **stop and ask the owner before planning**. Do not draft a plan, backlog task body, or closed list until the answer exists. Coding under open ambiguity is also forbidden. Structural ambiguity belongs in Architecture Mode (docs), not in an implementation plan that invents boundaries.
 
 Assumptions may appear in a plan only after product decisions are closed, and only for non-blocking engineering choices.
 

@@ -9,8 +9,9 @@ Copy a packet into the chat. Fill every heading. Empty headings are not allowed.
 | `refactor.md` | Structure only, no behavior change |
 | `test-gen.md` | Tests for existing code |
 | `adr.md` | Decision record |
+| `architecture-mode.md` | Design structure / boundaries / contracts — docs only, no product code |
 | `handoff.md` | End of a Loop |
-| `plan-mode.md` | Before multi-file edits |
+| `plan-mode.md` | Implementation plan after decisions closed |
 
 Fields match `docs/templates/TASK.md`.
 

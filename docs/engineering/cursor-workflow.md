@@ -36,11 +36,14 @@ If a criterion is missing, ask the owner and get an answer before planning or ed
 
 | Mode | When |
 | --- | --- |
-| Plan Mode | More than one package, architecture, ProxyBridge, protection — only after open questions are closed |
-| Agent | Execute an accepted plan |
+| Architecture Mode | Structure, boundaries, domain, contracts, ADRs — docs only; no product code. Packet: `docs/prompts/architecture-mode.md` |
+| Plan Mode | Implementation plan after decisions closed: ProxyBridge, protection, unclear multi-package code |
+| Agent | Execute an accepted plan or READY `RD-*`; clear bug fixes and small improvements may skip Plan Mode |
 | Inline (Cmd+K) | One file, task already understood |
 
-Plan flow: clarify open questions with the owner **first**, read docs and code, **then** write the plan, owner accepts, then build. MUST NOT draft a plan that invents product answers or papers over gaps. Save lasting plans under `.cursor/plans/` only. MUST NOT put plan files under `docs/`.
+Architecture Mode first when the design is unclear. Skip Plan Mode for clear bug fixes and small improvements when goal/behavior is known, product questions are closed, and the change does not alter architecture, ProxyBridge, or protection semantics. Prefer Codegraph (`codegraph_explore`, repo root as `projectPath`) before editing. See `AGENTS.md` Modes.
+
+Plan flow (when Plan Mode applies): clarify open questions with the owner **first**, read docs and code, **then** write the plan, owner accepts, then build. MUST NOT draft a plan that invents product answers or papers over gaps. Save lasting plans under `.cursor/plans/` only. MUST NOT put plan files under `docs/`. Architecture drafts and ADRs live under `docs/` (and root `ARCHITECTURE.md`), not under `.cursor/plans/`.
 
 If a criterion, closed list, state mapping, or behavior choice is missing: stop and ask. Do not enter Plan Mode until the owner has answered.
 
