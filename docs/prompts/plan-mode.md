@@ -59,9 +59,10 @@ Definition of Done:
 ## Todo rules
 
 - MUST include a first or early todo: **Follow AGENTS.md**.
-- MUST segment todos so progress is visible. Prefer many small steps over two buckets.
+- MUST **maximally segment** todos so an executing agent has **no room to invent**. Prefer many small steps over two buckets.
 - Forbidden: only “do the work” and “update docs”, or only “run checks” and “record results”, when the task has more than those two real steps.
-- Each todo names a concrete action (a command, a path set, or a verify gate).
+- Forbidden open-ended todos: “implement the feature”, “wire it up”, “handle edge cases”, “update as needed”, “fix related issues”, or any step that still needs inventing names, mappings, APIs, or behavior.
+- Each todo names a concrete action with named paths, symbols, commands, or acceptance checks (one command, one path set, or one verify gate). If inventing is still required, ask the owner or split further before accepting the plan.
 - MUST include a todo that runs `golangci-lint run ./...`. If that command is already FAIL, clearing the findings is a todo in this plan, not a later task. Drop that todo only when the READY task quotes an owner waiver that names the command.
 
 ## DoD rules

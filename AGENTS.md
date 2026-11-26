@@ -60,7 +60,7 @@ Run at the end of every Loop. A step without evidence fails the Loop.
 | Recover | STATUS + HANDOFF + task ID read this session; `@` paths used or listed | Starting from chat memory only |
 | Select | Task status was READY; dependencies clear | Working a TODO/BLOCKED task without an explicit claim; starting another `RD-*` while `golangci-lint run ./...` is FAIL and the task has no owner waiver |
 | Understand | Touched contracts/ADRs named; current vs desired stated | Coding without citing the owner of the behavior |
-| Plan | Open questions closed before any plan text; when Plan Mode applies: plan written or accepted with follow-AGENTS.md, segmented todos, DoD | Planning while product questions are open; inventing closed lists; architecture / ProxyBridge / protection work with no plan; missing follow-AGENTS.md / coarse todos / DoD when Plan Mode applies |
+| Plan | Open questions closed before any plan text; when Plan Mode applies: plan written or accepted with follow-AGENTS.md, maximally segmented todos (no inventable gaps), DoD | Planning while product questions are open; inventing closed lists; architecture / ProxyBridge / protection work with no plan; missing follow-AGENTS.md / coarse or open-ended todos / DoD when Plan Mode applies |
 | Implement | Diff matches Scope only; naming and extract rules held | Scope creep, one-off helper sprawl, invented APIs |
 | Verify | Exact commands + PASS/FAIL/NOT RUN in HANDOFF | “should work”; unrun lint or tests; a plan whose Verification omits `golangci-lint run ./...`; a recorded lint FAIL treated as a finished loop |
 | Review | Explicit check: no Direct fallback; GORM boundaries; secrets; owner-commit rule | Skipping review on protection or network changes |
@@ -206,7 +206,7 @@ Assumptions in a plan are only for non-blocking, reversible engineering choices 
 Every Plan Mode plan MUST include:
 
 1. **Follow `AGENTS.md`** — an explicit plan item or DoD checkbox that execution follows `AGENTS.md` (source of truth, hard bans, owner-commit, verification evidence). MUST NOT be implied only.
-2. **Segmented todos** — one todo per concrete step (command, file group, or verify). MUST NOT collapse the loop into two coarse items such as “run checks” and “update docs”. Prefer a checklist the owner can track step by step.
+2. **Maximally segmented todos** — decompose until an executing agent has **no room to invent**. One todo = one concrete action with named paths, symbols, commands, or acceptance checks. MUST NOT leave open-ended steps such as “implement the feature”, “wire it up”, “handle edge cases”, “update as needed”, or “fix related issues”. MUST NOT collapse the loop into two coarse buckets such as “run checks” and “update docs”. If a todo still requires inventing names, mappings, APIs, or behavior, it is not ready — ask the owner or split further. Prefer an over-segmented checklist the owner can track step by step over a short list that invites improvisation.
 3. **Definition of Done (DoD)** — an explicit section stating what evidence closes the loop (acceptance boxes, commands + PASS/FAIL/NOT RUN, docs updated, no commit unless the owner asked).
 4. **Lint gate** — Verification lists `golangci-lint run ./...` and one todo runs that command. If the command is already FAIL, clearing those findings is in this plan. A recorded FAIL does not close the plan. Omit the command only when the READY task contains an owner waiver that names it.
 

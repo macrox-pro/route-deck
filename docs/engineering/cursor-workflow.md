@@ -50,7 +50,7 @@ If a criterion, closed list, state mapping, or behavior choice is missing: stop 
 Every plan MUST:
 
 - Include an explicit **follow `AGENTS.md`** item (todo and/or DoD checkbox). Implied compliance is not enough.
-- Segment todos into concrete steps (one command, one file group, or one verify). MUST NOT ship only two coarse todos such as “implement” and “document”.
+- Maximally segment todos into concrete steps (one command, one named file/path group, or one verify) so an executing agent has no room to invent. MUST NOT ship only two coarse todos such as “implement” and “document”, or open-ended steps such as “wire it up” / “handle edge cases”.
 - Include an explicit **Definition of Done (DoD)** section with checkable evidence (commands, acceptance boxes, docs, commit policy).
 - List `golangci-lint run ./...` under Verification and as its own todo. If that command is already FAIL, the plan fixes it. A recorded FAIL does not close the plan. Skip the command only when the READY task quotes an owner waiver that names it.
 
