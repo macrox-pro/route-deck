@@ -31,7 +31,7 @@ When several stored identities share a bundle id and the same action, `BuildRule
 - A profile MUST NOT be applied if any rule references a missing proxy ID.
 - Explicit `Direct` is a user policy. It is not protection.
 - Loss of a proxy MUST NOT rewrite `Proxy` rules to `Direct`.
-- `ProtectionState.Active` requires bridge ready, profile confirmed, refs valid, and every protected app covered for required protocols.
+- `ProtectionState.Active` requires bridge ready, profile confirmed, refs valid, and every protected app covered for required protocols. A proxy with `TCPAvailableUDPUnavailable` still allows `Active` when no Proxy policy needs UDP from that proxy (TCP-only scope).
 - Desired and applied may differ. UI shows both when they differ.
 - Passwords are not fields on the domain aggregate that get persisted. Store a Keychain reference.
 - Deleting a proxy, application, or helper identity that any profile references returns `ErrReferenced`.

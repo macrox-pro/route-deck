@@ -114,7 +114,7 @@ Dashboard aggregate: `Active` only if the bridge is ready AND every protected ap
 | CLI exits unexpectedly | `Unprotected` |
 | Proxy unreachable | `Unavailable`; no automatic `Direct` |
 | Auth failure | `AuthenticationFailed` |
-| SOCKS5 has no UDP | `TCPAvailableUDPUnavailable`; UDP not claimed protected |
+| SOCKS5 has no UDP | `TCPAvailableUDPUnavailable`; when a Proxy rule needs UDP, that UDP is not claimed protected |
 | HTTP proxy used where UDP is required | Not protected for UDP |
 | Proxy ID missing in profile | Reject apply |
 | No rule for a process | That app is not protected |
@@ -140,7 +140,7 @@ First match wins.
 10. Bridge `Stopped` and no profile is desired: `Inactive`. Owner's split of step 9. No third test.
 11. Bridge `Ready` and the applied profile is not confirmed: `Unprotected`.
 12. Bridge `Ready`, profile confirmed, protected set empty: `Inactive`. Owner. Empty coverage is not `Active`.
-13. Bridge `Ready`, profile confirmed, every protected app covered for its required protocols, every proxy used by a `Proxy` rule is `Available`: `Active`.
+13. Bridge `Ready`, profile confirmed, every protected app covered for its required protocols, and every proxy used by a `Proxy` rule is `Available` or is `TCPAvailableUDPUnavailable` when no Proxy rule needs UDP from that proxy: `Active`.
 14. Bridge `Ready`, profile confirmed, at least one protected app covered and at least one gap: `Degraded`.
 15. Bridge `Ready`, profile confirmed, protected set non-empty, nothing covered: `Unprotected`.
 
@@ -150,7 +150,7 @@ Coverage facts the caller may set:
 - UDP required and the proxy cannot carry it: covered fact is false. `Degraded` when another protocol for that app is covered (step 14).
 - Direct-UDP limitation on required UDP: covered fact is false. `Direct` is not protection.
 - Proxy `Unavailable` or `AuthenticationFailed` while steps 1–12 did not match: `Degraded`. Owner said this for `Unavailable`. Auth failure stays a proxy failure with no rewrite to `Direct`, which is the same step-14 gap.
-- `TCPAvailableUDPUnavailable`: TCP may be covered. Required UDP is not.
+- `TCPAvailableUDPUnavailable`: TCP may be covered. When a Proxy rule needs UDP from that proxy, required UDP is not covered (step 14). When every Proxy rule for that proxy is TCP-only (out-of-scope UDP Blocked), the health is sufficient for step 13.
 - Domain rules present and DNS incomplete: gap, so not step 13. Process coverage alone does not clear it.
 - Missing proxy id: not a protection word. `ValidateProxyRefs` returns `ErrUnresolvedProxy`. Snapshot word stays on the last confirmed profile, or step 11 when nothing is confirmed.
 - Database damaged: input flag forces step 2's `Unknown`. The matrix does not name `Failed` here.

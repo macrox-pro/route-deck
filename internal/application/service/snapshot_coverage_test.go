@@ -54,6 +54,10 @@ func TestSnapshotProtectionCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewApplicationPolicy proxy: %v", err)
 	}
+	tcpOnlyPolicy, err := domain.NewApplicationPolicy(proc.ID, proxyAction, domain.ProtocolScopeTCP, domain.UDPLimitationAbsent)
+	if err != nil {
+		t.Fatalf("NewApplicationPolicy tcp: %v", err)
+	}
 
 	tests := []struct {
 		name             string
@@ -80,6 +84,13 @@ func TestSnapshotProtectionCoverage(t *testing.T) {
 			appliedConfirmed: true,
 			health:           domain.ProxyHealthTCPAvailableUDPUnavailable,
 			want:             domain.ProtectionStateDegraded,
+		},
+		{
+			name:             "tcp_only_udp_limited_active",
+			policies:         []domain.ApplicationPolicy{tcpOnlyPolicy},
+			appliedConfirmed: true,
+			health:           domain.ProxyHealthTCPAvailableUDPUnavailable,
+			want:             domain.ProtectionStateActive,
 		},
 		{
 			name:             "not_confirmed_unprotected",

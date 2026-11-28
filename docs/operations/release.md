@@ -21,9 +21,11 @@ On **tag pushes** matching `v*` only (not `main`, not `workflow_dispatch`), the 
 That build uses Taskfile ad-hoc codesign only. It is for smoke and internal testers, not Gatekeeper-clean public distribution. Prefer release tags of the form `vMAJOR.MINOR.PATCH`.
 
 ```bash
-git tag v0.0.2
-git push origin v0.0.2
+git tag v0.0.3
+git push origin v0.0.3
 ```
+
+Draft notes for this cut: [`docs/releases/v0.0.3.md`](../releases/v0.0.3.md).
 
 ## Signing
 

@@ -90,3 +90,4 @@ When a task becomes DONE: append one row here, remove `docs/project/tasks/RD-XXX
 | RD-079 | Activity: discovery Info only on Locate transitions; All/WARN+/ERROR level filter. |
 | RD-080 | Profile editor apps table (App/Action/Proxy/Protocol/UDP) with expandable helpers; window 960×640. |
 | RD-081 | Capability hints (six closed IDs) on Dashboard/Profiles + checklist overflow fix (Proxies badges only). |
+| RD-082 | Protection Active when TCP-only profile + TCPAvailableUDPUnavailable; guides copy aligned. |

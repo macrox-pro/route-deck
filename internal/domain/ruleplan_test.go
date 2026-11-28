@@ -29,25 +29,35 @@ func TestBuildRulePlan(t *testing.T) {
 	}
 
 	tests := []struct {
-		name      string
-		policy    domain.ApplicationPolicy
-		proxies   []domain.ProxyEndpoint
-		wantRules int
-		wantTCP   bool
-		wantUDP   bool
-		wantErr   error
+		name        string
+		policy      domain.ApplicationPolicy
+		proxies     []domain.ProxyEndpoint
+		wantRules   int
+		wantTCP     bool
+		wantUDP     bool
+		wantUDPVia  bool
+		wantErr     error
+		checkUDPVia bool
 	}{
 		{
-			name:      "socks_both",
-			policy:    mustPolicy(t, "proc-1", proxyAction, domain.ProtocolScopeBOTH, ""),
-			proxies:   []domain.ProxyEndpoint{socks},
-			wantRules: 1, wantTCP: true, wantUDP: true,
+			name:        "socks_both",
+			policy:      mustPolicy(t, "proc-1", proxyAction, domain.ProtocolScopeBOTH, ""),
+			proxies:     []domain.ProxyEndpoint{socks},
+			wantRules:   1,
+			wantTCP:     true,
+			wantUDP:     true,
+			wantUDPVia:  true,
+			checkUDPVia: true,
 		},
 		{
-			name:      "http_both_block_udp",
-			policy:    mustPolicy(t, "proc-1", httpAction, domain.ProtocolScopeBOTH, domain.UDPLimitationAbsent),
-			proxies:   []domain.ProxyEndpoint{httpProxy},
-			wantRules: 2, wantTCP: true, wantUDP: false,
+			name:        "http_both_block_udp",
+			policy:      mustPolicy(t, "proc-1", httpAction, domain.ProtocolScopeBOTH, domain.UDPLimitationAbsent),
+			proxies:     []domain.ProxyEndpoint{httpProxy},
+			wantRules:   2,
+			wantTCP:     true,
+			wantUDP:     false,
+			wantUDPVia:  false,
+			checkUDPVia: true,
 		},
 		{
 			name:      "http_both_direct_udp",
@@ -56,10 +66,14 @@ func TestBuildRulePlan(t *testing.T) {
 			wantRules: 2, wantTCP: true, wantUDP: false,
 		},
 		{
-			name:      "tcp_only_blocks_udp",
-			policy:    mustPolicy(t, "proc-1", proxyAction, domain.ProtocolScopeTCP, ""),
-			proxies:   []domain.ProxyEndpoint{socks},
-			wantRules: 2, wantTCP: true, wantUDP: true,
+			name:        "tcp_only_blocks_udp",
+			policy:      mustPolicy(t, "proc-1", proxyAction, domain.ProtocolScopeTCP, ""),
+			proxies:     []domain.ProxyEndpoint{socks},
+			wantRules:   2,
+			wantTCP:     true,
+			wantUDP:     true,
+			wantUDPVia:  false,
+			checkUDPVia: true,
 		},
 		{
 			name:    "unresolved",
@@ -92,6 +106,9 @@ func TestBuildRulePlan(t *testing.T) {
 			}
 			if plan.Apps[0].TCPCovered != tt.wantTCP || plan.Apps[0].UDPCovered != tt.wantUDP {
 				t.Fatalf("coverage tcp=%v udp=%v, want %v %v", plan.Apps[0].TCPCovered, plan.Apps[0].UDPCovered, tt.wantTCP, tt.wantUDP)
+			}
+			if tt.checkUDPVia && plan.Apps[0].UDPViaProxy != tt.wantUDPVia {
+				t.Fatalf("UDPViaProxy=%v, want %v", plan.Apps[0].UDPViaProxy, tt.wantUDPVia)
 			}
 		})
 	}

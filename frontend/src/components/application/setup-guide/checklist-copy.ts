@@ -17,7 +17,7 @@ export const checklistCopy = {
     "checklist.step.proxy.available": "Proxy ready",
     "checklist.step.proxy.udp_limited": "Proxy ready (UDP limited)",
     "checklist.step.proxy.udp_limited.hint":
-        "This proxy accepts TCP, but UDP associate failed. RouteDeck can still protect TCP; UDP may stay unprotected or Degraded.",
+        "This proxy accepts TCP, but UDP associate failed. TCP-only profiles can still be Active; Protection is Degraded only when the profile asks for UDP.",
     "checklist.step.proxy.checking": "Proxy ready (checking…)",
     "checklist.step.proxy.checking.hint":
         "RouteDeck is still probing this proxy. Wait a moment, or open Proxies to recheck.",

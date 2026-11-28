@@ -37,6 +37,7 @@ func TestDeriveProtection(t *testing.T) {
 		TCPCovered:  true,
 		UDPCovered:  true,
 		UDPRequired: true,
+		UDPViaProxy: true,
 	}
 	open := domain.AppCoverage{
 		ID:          "app-2",
@@ -73,6 +74,16 @@ func TestDeriveProtection(t *testing.T) {
 
 	tcpUDPUnavailableApp := covered
 	tcpUDPUnavailableApp.UDPCovered = false
+	tcpUDPUnavailableApp.UDPViaProxy = true
+
+	tcpOnlyUDPLimited := domain.AppCoverage{
+		ID:          "app-1",
+		Action:      proxyAction,
+		TCPCovered:  true,
+		UDPCovered:  true,
+		UDPRequired: true,
+		UDPViaProxy: false,
+	}
 
 	tests := []struct {
 		name string
@@ -279,6 +290,19 @@ func TestDeriveProtection(t *testing.T) {
 				return f
 			}(),
 			want: domain.ProtectionStateDegraded,
+		},
+		{
+			name: "step13_tcp_only_udp_limited_active",
+			in: func() domain.ProtectionFacts {
+				f := quietFacts()
+				f.Apps = []domain.AppCoverage{tcpOnlyUDPLimited}
+				f.Proxies = []domain.ProxyFact{{
+					ID:     "proxy-1",
+					Health: domain.ProxyHealthTCPAvailableUDPUnavailable,
+				}}
+				return f
+			}(),
+			want: domain.ProtectionStateActive,
 		},
 		{
 			name: "step14_dns_incomplete",

@@ -45,10 +45,10 @@ function ProtectionStates() {
                 <h2 className="text-sm font-semibold text-secondary">Protection</h2>
                 <div className="divide-y divide-secondary overflow-hidden rounded-xl bg-primary ring-1 ring-secondary">
                     <StateRow badge={<ProtectionBadge protection="Active" />}>
-                        Every app set to Proxy or Block is covered.
+                        Every app set to Proxy or Block is covered for the protocols the profile asks for.
                     </StateRow>
                     <StateRow badge={<ProtectionBadge protection="Degraded" />}>
-                        Rules are in effect, with a gap such as TCP up and UDP unavailable.
+                        Rules are in effect, with a gap — for example the profile needs UDP but the proxy only has TCP.
                     </StateRow>
                     <StateRow badge={<ProtectionBadge protection="Inactive" />}>
                         Nothing to protect, or the applied profile is Direct only.

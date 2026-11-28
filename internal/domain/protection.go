@@ -13,6 +13,10 @@ type AppCoverage struct {
 	TCPCovered  bool
 	UDPCovered  bool
 	UDPRequired bool
+	// UDPViaProxy is true when a Proxy policy needs the proxy to carry UDP
+	// (protocol scope UDP or BOTH on a non-HTTP proxy). TCP-only scope leaves
+	// it false: out-of-scope UDP is Blocked and covered without proxy UDP.
+	UDPViaProxy bool
 }
 
 // ProtectionFacts is the input DeriveProtection reads. The caller supplies coverage.
@@ -131,13 +135,21 @@ func DeriveProtection(facts ProtectionFacts) ProtectionState {
 		if isProxy {
 			health, found := lookup(proxyID)
 			if found {
-				if health != ProxyHealthAvailable {
+				switch health {
+				case ProxyHealthAvailable:
+					// Sufficient for Active.
+				case ProxyHealthTCPAvailableUDPUnavailable:
+					if app.UDPViaProxy {
+						allProxiesAvailable = false
+						gap = true
+					}
+					// TCP-only (UDPViaProxy false): health is sufficient for required protocols.
+				case ProxyHealthUnavailable, ProxyHealthAuthenticationFailed:
 					allProxiesAvailable = false
-				}
-				if health == ProxyHealthUnavailable ||
-					health == ProxyHealthAuthenticationFailed ||
-					health == ProxyHealthTCPAvailableUDPUnavailable {
 					gap = true
+				case ProxyHealthUnknown, ProxyHealthChecking:
+					// Steps 1–2 normally return earlier; treat as not sufficient for Active.
+					allProxiesAvailable = false
 				}
 			}
 		}

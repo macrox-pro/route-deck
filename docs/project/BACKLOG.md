@@ -20,4 +20,4 @@ Feature-drift rule: `STATUS.md` current task, this index, and `HANDOFF.md` task 
 
 ## Done
 
-Archived one-liners: [`COMPLETED.md`](COMPLETED.md) (RD-000..RD-081). Full task files removed from `tasks/`; recover from git if needed.
+Archived one-liners: [`COMPLETED.md`](COMPLETED.md) (RD-000..RD-082). Full task files removed from `tasks/`; recover from git if needed.

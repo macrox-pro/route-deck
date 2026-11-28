@@ -227,3 +227,42 @@ func TestCapabilityHintsDashboardDegradedGeneric(t *testing.T) {
 		t.Fatalf("want degraded_generic, got %v", hintIDs(hints))
 	}
 }
+
+func TestCapabilityHintsTCPOnlyUDPLimitedActive(t *testing.T) {
+	// RD-082: TCP-only + UDP-limited health + Active → no udp_limited, no degraded_generic.
+	socks := service.ProxyHintFact{
+		ID: "p1", Kind: domain.ProxyKindSOCKS5, Health: domain.ProxyHealthTCPAvailableUDPUnavailable,
+	}
+	proxies := map[domain.ProxyID]service.ProxyHintFact{"p1": socks}
+	profile := mustProfile(t, "prof", "P", []domain.ApplicationPolicy{
+		mustPolicy(t, "a", mustProxyAction(t, "p1"), domain.ProtocolScopeTCP, domain.UDPLimitationAbsent),
+	})
+
+	row := service.HintsForProfileRow(profile, proxies, "prof", true, domain.ProtectionStateActive)
+	if containsID(row, service.HintUDPLimited) || containsID(row, service.HintDegradedGeneric) {
+		t.Fatalf("TCP-only Active must not emit udp_limited/degraded_generic: %v", hintIDs(row))
+	}
+
+	dash := service.HintsForDashboard(service.DashboardHintInput{
+		DesiredSet:       true,
+		Desired:          profile,
+		DesiredOK:        true,
+		AppliedConfirmed: true,
+		Applied:          profile,
+		AppliedOK:        true,
+		Protection:       domain.ProtectionStateActive,
+		Proxies:          proxies,
+	})
+	if containsID(dash, service.HintUDPLimited) || containsID(dash, service.HintDegradedGeneric) {
+		t.Fatalf("dashboard TCP-only Active must not emit udp_limited/degraded_generic: %v", hintIDs(dash))
+	}
+
+	// BOTH + Degraded still gets udp_limited.
+	both := mustProfile(t, "both", "Both", []domain.ApplicationPolicy{
+		mustPolicy(t, "a", mustProxyAction(t, "p1"), domain.ProtocolScopeBOTH, domain.UDPLimitationAbsent),
+	})
+	bothHints := service.HintsForProfileRow(both, proxies, "both", true, domain.ProtectionStateDegraded)
+	if !containsID(bothHints, service.HintUDPLimited) {
+		t.Fatalf("BOTH+Degraded want udp_limited, got %v", hintIDs(bothHints))
+	}
+}

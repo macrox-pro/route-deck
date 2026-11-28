@@ -87,4 +87,7 @@ jobs:
             macOS DMG (ad-hoc codesign only — not notarized).
             Gatekeeper may block first open: Right-click → Open.
             RouteDeck does not embed ProxyBridge; install and approve the system extension separately.
-            See `docs/operations/release.md`.
+
+            Fail-open / honesty (v1): no kill switch; HTTP does not carry UDP; dead or auth-failed proxies leave Degraded/Unprotected with no rewrite to Direct; wake/network may show Unknown until recheck; Stop leaves traffic unprotected until Apply.
+
+            See `docs/operations/release.md` and `docs/releases/` for the tagged cut when present.

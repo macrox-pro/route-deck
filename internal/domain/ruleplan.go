@@ -126,12 +126,14 @@ func compileProxyPolicy(names []string, scope ProtocolScope, limitation UDPLimit
 		coverage.TCPCovered = true
 		coverage.UDPRequired = true
 		coverage.UDPCovered = true // Block covers UDP
+		coverage.UDPViaProxy = false
 	case ProtocolScopeUDP:
 		inScope = append(inScope, compileUDPProxyRule(names, limitation, proxy, action)...)
 		outScope = append(outScope, PlannedRule{ProcessNames: names, Protocol: ProtocolScopeTCP, Action: BlockAction()})
 		coverage.TCPCovered = true // Block covers TCP
 		coverage.UDPRequired = true
 		coverage.UDPCovered = udpCovered(proxy, limitation)
+		coverage.UDPViaProxy = proxy.Kind != ProxyKindHTTP
 	case ProtocolScopeBOTH:
 		if proxy.Kind == ProxyKindHTTP {
 			inScope = append(inScope, PlannedRule{ProcessNames: names, Protocol: ProtocolScopeTCP, Action: action})
@@ -139,11 +141,13 @@ func compileProxyPolicy(names []string, scope ProtocolScope, limitation UDPLimit
 			coverage.TCPCovered = true
 			coverage.UDPRequired = true
 			coverage.UDPCovered = udpCovered(proxy, limitation)
+			coverage.UDPViaProxy = false
 		} else {
 			inScope = append(inScope, PlannedRule{ProcessNames: names, Protocol: ProtocolScopeBOTH, Action: action})
 			coverage.TCPCovered = true
 			coverage.UDPRequired = true
 			coverage.UDPCovered = true
+			coverage.UDPViaProxy = true
 		}
 	}
 	return inScope, outScope, coverage
