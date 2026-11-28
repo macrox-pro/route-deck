@@ -56,15 +56,28 @@ interface MultiSelectFooterProps {
 
 const MultiSelectFooter = ({ size = "sm", onReset, onSelectAll, className }: MultiSelectFooterProps) => {
     const btnSize = footerButtonSize[size];
+    if (!onReset && !onSelectAll) {
+        return null;
+    }
 
     return (
-        <div className={cx("flex items-center justify-between border-t border-secondary p-3", className)}>
-            <Button size={btnSize} color="secondary" onClick={onReset}>
-                Reset
-            </Button>
-            <Button size={btnSize} color="secondary" onClick={onSelectAll}>
-                Select all
-            </Button>
+        <div
+            className={cx(
+                "flex items-center border-t border-secondary p-3",
+                onReset && onSelectAll ? "justify-between" : onSelectAll ? "justify-end" : "justify-start",
+                className,
+            )}
+        >
+            {onReset ? (
+                <Button size={btnSize} color="secondary" onClick={onReset}>
+                    Reset
+                </Button>
+            ) : null}
+            {onSelectAll ? (
+                <Button size={btnSize} color="secondary" onClick={onSelectAll}>
+                    Select all
+                </Button>
+            ) : null}
         </div>
     );
 };

@@ -35,6 +35,7 @@ type SnapshotResult struct {
 	RecheckPending            bool
 	DatabaseError             string
 	Proxies                   []ProxyHealthRow
+	Hints                     []CapabilityHint
 }
 
 // Snapshotter builds honest protection snapshots.
@@ -192,10 +193,38 @@ func (s *Snapshotter) Snapshot(ctx context.Context) (SnapshotResult, error) {
 	}
 
 	result.Protection = domain.DeriveProtection(facts)
+	result.Hints = s.dashboardHints(ctx, result)
 	s.logger().Debug("snapshot built",
 		"component", "snapshotter",
 		"protection_state", string(result.Protection),
 		"bridge_state", string(result.Bridge),
 	)
 	return result, nil
+}
+
+func (s *Snapshotter) dashboardHints(ctx context.Context, result SnapshotResult) []CapabilityHint {
+	if s.Profiles == nil || result.DatabaseError != "" {
+		return nil
+	}
+	in := DashboardHintInput{
+		DesiredSet:       result.DesiredSet,
+		AppliedConfirmed: result.AppliedConfirmed,
+		Protection:       result.Protection,
+		Proxies:          ProxyFactsFromRows(result.Proxies),
+	}
+	if result.DesiredSet && result.DesiredID != "" {
+		profile, err := s.Profiles.Get(ctx, result.DesiredID)
+		if err == nil {
+			in.Desired = profile
+			in.DesiredOK = true
+		}
+	}
+	if result.AppliedConfirmed && result.AppliedID != "" {
+		profile, err := s.Profiles.Get(ctx, result.AppliedID)
+		if err == nil {
+			in.Applied = profile
+			in.AppliedOK = true
+		}
+	}
+	return HintsForDashboard(in)
 }

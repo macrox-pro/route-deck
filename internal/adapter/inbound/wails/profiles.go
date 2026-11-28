@@ -16,6 +16,8 @@ type ProfilesService struct {
 	Catalog    *service.Catalog
 	Settings   port.SettingsStore
 	Protection *service.Protection
+	Health     *service.HealthMonitor
+	Snapshot   SnapshotReader
 	Emit       Emitter
 	Logger     *slog.Logger
 }
@@ -34,6 +36,7 @@ type ProfileDTO struct {
 	ID       string      `json:"id"`
 	Name     string      `json:"name"`
 	Policies []PolicyDTO `json:"policies"`
+	Hints    []HintDTO   `json:"hints"`
 }
 
 // ProfileSaveDTO is create/update input.
@@ -50,7 +53,7 @@ func (s *ProfilesService) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// List returns all profiles.
+// List returns all profiles with capability hints (RD-081).
 func (s *ProfilesService) List(ctx context.Context) ([]ProfileDTO, error) {
 	if s == nil || s.Catalog == nil {
 		return nil, fmt.Errorf("profiles service: not configured")
@@ -59,11 +62,51 @@ func (s *ProfilesService) List(ctx context.Context) ([]ProfileDTO, error) {
 	if err != nil {
 		return nil, err
 	}
+	proxyFacts := s.proxyHintFacts(ctx)
+	desiredSet := false
+	desiredID := domain.ProfileID("")
+	if s.Settings != nil {
+		if settings, settingsErr := s.Settings.Get(ctx); settingsErr == nil {
+			desiredSet = settings.DesiredSet
+			desiredID = settings.DesiredProfileID
+		}
+	}
+	protection := domain.ProtectionStateUnknown
+	if s.Snapshot != nil {
+		if snap, snapErr := s.Snapshot.Snapshot(ctx); snapErr == nil {
+			protection = snap.Protection
+		}
+	}
 	out := make([]ProfileDTO, 0, len(profiles))
 	for _, profile := range profiles {
-		out = append(out, mapProfile(profile))
+		dto := mapProfile(profile)
+		dto.Hints = mapHints(service.HintsForProfileRow(profile, proxyFacts, desiredID, desiredSet, protection))
+		out = append(out, dto)
 	}
 	return out, nil
+}
+
+func (s *ProfilesService) proxyHintFacts(ctx context.Context) map[domain.ProxyID]service.ProxyHintFact {
+	out := map[domain.ProxyID]service.ProxyHintFact{}
+	if s.Catalog == nil {
+		return out
+	}
+	proxies, err := s.Catalog.ListProxies(ctx)
+	if err != nil {
+		return out
+	}
+	healthByID := map[domain.ProxyID]domain.ProxyHealth{}
+	if s.Health != nil {
+		healthByID = s.Health.Snapshot()
+	}
+	for _, proxy := range proxies {
+		health := domain.ProxyHealthUnknown
+		if h, ok := healthByID[proxy.ID]; ok {
+			health = h
+		}
+		out[proxy.ID] = service.ProxyHintFact{ID: proxy.ID, Kind: proxy.Kind, Health: health}
+	}
+	return out
 }
 
 // Save creates or updates a profile.
@@ -307,6 +350,7 @@ func mapProfile(profile domain.Profile) ProfileDTO {
 		ID:       string(profile.ID),
 		Name:     profile.Name,
 		Policies: policies,
+		Hints:    []HintDTO{},
 	}
 }
 

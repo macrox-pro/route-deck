@@ -85,3 +85,8 @@ When a task becomes DONE: append one row here, remove `docs/project/tasks/RD-XXX
 | RD-074 | ListPanel rows, native confirmDelete for proxies/apps, approved empty states. |
 | RD-075 | Editor forms: ButtonGroup/Select, helpers tri-state Select all, dialog spacing. |
 | RD-076 | RouteDeck application menu bar, accelerators, enable-while-editor rules. |
+| RD-077 | SOCKS5 health requires TCP CONNECT then second-dial UDP ASSOCIATE (ADR-0021). |
+| RD-078 | Clear proxy health UX: user tooltips on badges + Recheck hint (DESIGN words unchanged). |
+| RD-079 | Activity: discovery Info only on Locate transitions; All/WARN+/ERROR level filter. |
+| RD-080 | Profile editor apps table (App/Action/Proxy/Protocol/UDP) with expandable helpers; window 960×640. |
+| RD-081 | Capability hints (six closed IDs) on Dashboard/Profiles + checklist overflow fix (Proxies badges only). |

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { RefreshCw01 } from "@untitledui/icons";
+import { CapabilityHints } from "@/components/application/capability-hint/capability-hints";
 import { InlineAlert } from "@/components/application/page-layout/inline-alert";
-import { ListEmptyRow, ListPanel, ListRow } from "@/components/application/page-layout/list-panel";
+import { ListEmptyRow, ListPanel } from "@/components/application/page-layout/list-panel";
 import { PageHeader } from "@/components/application/page-layout/page-header";
 import { PageSection } from "@/components/application/page-layout/page-section";
 import { PageShell } from "@/components/application/page-layout/page-shell";
 import { ScreenState } from "@/components/application/page-layout/screen-state";
 import { ProtectionBadge } from "@/components/application/protection-badge/protection-badge";
-import { ProxyHealthBadge } from "@/components/application/proxy-health-badge/proxy-health-badge";
-import { ProxyListIcon } from "@/components/application/proxy-list-icon/proxy-list-icon";
+import { ProxyListRow } from "@/components/application/proxy-list-row/proxy-list-row";
 import { SetupStrip } from "@/components/application/setup-guide/setup-strip";
 import { SuggestionBanner } from "@/components/application/setup-guide/suggestion-banner";
 import { Button } from "@/components/base/buttons/button";
@@ -37,6 +37,8 @@ export function DashboardPage() {
     const [checklistKey, setChecklistKey] = useState(0);
     const [guides, setGuides] = useState<GuideDTO[]>([]);
     const [profiles, setProfiles] = useState<ProfileDTO[]>([]);
+    const [hasPasswordByID, setHasPasswordByID] = useState(() => new Map<string, boolean>());
+    const [busyID, setBusyID] = useState<string | null>(null);
     const actionsLocked = pending !== null;
 
     useEffect(() => {
@@ -47,6 +49,18 @@ export function DashboardPage() {
             .then(setProfiles)
             .catch(() => setProfiles([]));
     }, [data?.desiredId, data?.appliedId, data?.protection]);
+
+    useEffect(() => {
+        void ProxiesService.List()
+            .then((rows) => {
+                const map = new Map<string, boolean>();
+                for (const row of rows) {
+                    map.set(row.id, !!row.hasPassword);
+                }
+                setHasPasswordByID(map);
+            })
+            .catch(() => setHasPasswordByID(new Map()));
+    }, [data?.proxies]);
 
     const profileName = useCallback(
         (id: string | undefined | null) => {
@@ -68,6 +82,24 @@ export function DashboardPage() {
     }, [data?.proxies, guides]);
 
     const bumpChecklist = useCallback(() => setChecklistKey((k) => k + 1), []);
+
+    const withProxyBusy = useCallback(
+        async (id: string, fn: () => Promise<unknown>) => {
+            setBusyID(id);
+            setActionError(null);
+            try {
+                await fn();
+                await reload();
+                bumpChecklist();
+            } catch (err) {
+                setActionError(err instanceof Error ? err.message : String(err));
+            } finally {
+                setBusyID(null);
+            }
+        },
+        [bumpChecklist, reload],
+    );
+
     const noDesired = !!data && (!data.desiredSet || !data.desiredId);
     const canStop =
         !!data &&
@@ -153,7 +185,7 @@ export function DashboardPage() {
         <PageShell>
             <PageHeader
                 title="Dashboard"
-                description="Protection status and proxy health for this Mac."
+                description="Protection status and whether each proxy can carry traffic."
                 actions={
                     data ? (
                     <>
@@ -181,17 +213,6 @@ export function DashboardPage() {
                                 Stop
                             </Button>
                         </span>
-                        <Tooltip title="Refresh status">
-                            <Button
-                                color="secondary"
-                                size="md"
-                                iconLeading={RefreshCw01}
-                                aria-label="Refresh status"
-                                isLoading={pending === "refresh"}
-                                isDisabled={actionsLocked && pending !== "refresh"}
-                                onClick={() => void onRefresh()}
-                            />
-                        </Tooltip>
                     </>
                     ) : undefined
                 }
@@ -203,10 +224,23 @@ export function DashboardPage() {
             <>
             {data ? (
                 <div className="flex flex-col gap-3 rounded-xl bg-secondary_subtle p-4 ring-1 ring-secondary">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-                        <ProtectionBadge protection={data.protection} />
-                        <span className="text-sm text-secondary">Bridge: {data.bridge || "Unknown"}</span>
-                        {data.version ? <span className="font-mono text-xs text-tertiary">CLI {data.version}</span> : null}
+                    <div className="flex min-w-0 items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                            <ProtectionBadge protection={data.protection} />
+                            <span className="text-sm text-secondary">Bridge: {data.bridge || "Unknown"}</span>
+                            {data.version ? <span className="font-mono text-xs text-tertiary">CLI {data.version}</span> : null}
+                        </div>
+                        <Tooltip title="Refresh status">
+                            <Button
+                                color="tertiary"
+                                size="xs"
+                                iconLeading={RefreshCw01}
+                                aria-label="Refresh status"
+                                isLoading={pending === "refresh"}
+                                isDisabled={actionsLocked && pending !== "refresh"}
+                                onClick={() => void onRefresh()}
+                            />
+                        </Tooltip>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-tertiary">
                         <span>
@@ -220,6 +254,7 @@ export function DashboardPage() {
                         </span>
                     </div>
                     {operationID ? <p className="font-mono text-xs text-tertiary">Last operation: {operationID}</p> : null}
+                    <CapabilityHints hints={data.hints} />
                 </div>
             ) : null}
 
@@ -269,7 +304,25 @@ export function DashboardPage() {
             </div>
 
             {data ? (
-                <PageSection title="Proxies" count={data.proxies.length}>
+                <PageSection
+                    title="Proxies"
+                    count={data.proxies.length}
+                    action={
+                        data.proxies.length > 0 ? (
+                            <Tooltip title="Check every proxy again. Status updates when the check finishes.">
+                                <Button
+                                    color="tertiary"
+                                    size="xs"
+                                    iconLeading={RefreshCw01}
+                                    aria-label="Recheck health"
+                                    isLoading={pending === "recheck"}
+                                    isDisabled={actionsLocked && pending !== "recheck"}
+                                    onClick={() => void onRecheck()}
+                                />
+                            </Tooltip>
+                        ) : undefined
+                    }
+                >
                     <ListPanel>
                         {data.proxies.length === 0 ? (
                             <ListEmptyRow
@@ -285,18 +338,22 @@ export function DashboardPage() {
                             data.proxies.map((proxy) => {
                                 const icon = proxyIconByID.get(proxy.id);
                                 return (
-                                    <ListRow
+                                    <ProxyListRow
                                         key={proxy.id}
-                                        leading={
-                                            <ProxyListIcon installedPath={icon?.installedPath} kind={icon?.kind || proxy.kind || "socks5"} />
+                                        id={proxy.id}
+                                        name={proxy.name || proxy.id}
+                                        kind={proxy.kind || icon?.kind || "socks5"}
+                                        host={proxy.host || ""}
+                                        port={proxy.port || 0}
+                                        health={proxy.health}
+                                        hasPassword={hasPasswordByID.get(proxy.id) === true}
+                                        installedPath={icon?.installedPath}
+                                        actionsLocked={busyID !== null}
+                                        isBusy={busyID === proxy.id}
+                                        onClearPassword={() =>
+                                            void withProxyBusy(proxy.id, () => ProxiesService.ClearPassword(proxy.id))
                                         }
-                                        title={proxy.name || proxy.id}
-                                        meta={
-                                            <span className="font-mono text-xs">
-                                                {proxy.host}:{proxy.port}
-                                            </span>
-                                        }
-                                        status={<ProxyHealthBadge health={proxy.health} />}
+                                        onDelete={() => void withProxyBusy(proxy.id, () => ProxiesService.Delete(proxy.id))}
                                     />
                                 );
                             })

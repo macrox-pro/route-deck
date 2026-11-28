@@ -61,7 +61,7 @@ A `ReplaceAttr` on every handler replaces attribute values whose keys are `passw
 ### Info
 
 - Startup: app identity, DB path, log path (no secrets)
-- Bridge discovery result (path, version, compatibility warning text as attribute)
+- Bridge discovery transitions only (path, version, or bridge_state change); identical Locate outcomes at Debug
 - Proxy health transitions (old → new)
 - Apply/Stop start, confirmed, stop done with `operation_id`
 - Confirm and rollback outcomes (success path)

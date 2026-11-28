@@ -171,6 +171,8 @@ func run() error {
 		Catalog:    catalog,
 		Settings:   settingsStore,
 		Protection: protection,
+		Health:     healthMon,
+		Snapshot:   live,
 		Logger:     logger,
 	}
 	editorDialogs := &wails.EditorDialogs{Logger: logger}

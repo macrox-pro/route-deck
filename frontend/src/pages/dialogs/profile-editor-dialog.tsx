@@ -1,24 +1,45 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FC, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { Events } from "@wailsio/runtime";
+import {
+    ChevronDown,
+    Copy01,
+    Dataflow01,
+    Dataflow03,
+    Globe01,
+    InfoCircle,
+    MinusCircle,
+    Route,
+    Rss01,
+    SlashCircle01,
+} from "@untitledui/icons";
 import { DialogFooter } from "@/components/application/dialog-shell/dialog-footer";
 import { DialogShell } from "@/components/application/dialog-shell/dialog-shell";
 import { LoadingIndicator } from "@/components/application/loading-indicator/loading-indicator";
+import { ProxyListIcon } from "@/components/application/proxy-list-icon/proxy-list-icon";
+import { Table } from "@/components/application/table/table";
 import { Button } from "@/components/base/buttons/button";
-import { ButtonGroup, ButtonGroupItem } from "@/components/base/button-group/button-group";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Input } from "@/components/base/input/input";
 import { Select } from "@/components/base/select/select";
+import { Tooltip } from "@/components/base/tooltip/tooltip";
+import { useSnapshot } from "@/hooks/use-snapshot";
+import { cx } from "@/utils/cx";
 import { appBundlePath } from "@/utils/app-bundle-path";
 import { loadAppIcon } from "@/utils/load-app-icon";
+import { matchProxyGuide } from "@/utils/match-proxy-guide";
+import { proxyHealthLabel } from "@/utils/proxy-health-label";
+import { coerceProtocolScope, proxyAllowsUDP } from "@/utils/proxy-udp-capability";
 import {
     ApplicationsService,
     EditorDialogsService,
     ProfilesService,
     ProxiesService,
+    SetupGuidesService,
 } from "@bindings/github.com/macrox-pro/route-deck/internal/adapter/inbound/wails";
 import type {
     ApplicationDTO,
+    GuideDTO,
     HelperGroupDTO,
     PolicyDTO,
     ProcessIdentityDTO,
@@ -41,12 +62,42 @@ const NONE_DRAFT = (): ProcessDraft => ({
     udpLimitation: "Absent",
 });
 
-const ACTION_OPTIONS = [
-    { label: "None", value: "" },
-    { label: "Proxy", value: "proxy" },
-    { label: "Direct", value: "direct" },
-    { label: "Block", value: "block" },
+const ACTION_ITEMS: { id: string; label: string; icon: FC }[] = [
+    { id: "none", label: "None", icon: MinusCircle },
+    { id: "proxy", label: "Proxy", icon: Route },
+    { id: "direct", label: "Direct", icon: Globe01 },
+    { id: "block", label: "Block", icon: SlashCircle01 },
 ];
+
+const PROTOCOL_ITEMS: { id: string; label: string; icon: FC }[] = [
+    { id: "TCP", label: "TCP", icon: Dataflow01 },
+    { id: "UDP", label: "UDP", icon: Rss01 },
+    { id: "BOTH", label: "TCP+UDP", icon: Dataflow03 },
+];
+
+/**
+ * Fixed column widths (table-layout: fixed) so expand/collapse does not reflow.
+ * Action / Proxy / Protocol use matching Selects; Apply is icon-only when helpers diverge.
+ */
+const COL_APP = "w-[30%]";
+const COL_ACTION = "w-[15%]";
+const COL_PROXY = "w-[22%]";
+const COL_PROTOCOL = "w-[15%]";
+const COL_UDP = "w-[10%]";
+const COL_APPLY = "w-[8%]";
+/** Overrides Table size=sm cell padding for a denser policy grid. */
+const CELL_COMPACT = "px-2.5! py-1.5! align-middle";
+const ROW_COMPACT = "h-auto! min-h-0";
+/** Nested helper rows: inset + quiet fill so they read as children, not peer apps. */
+const ROW_HELPER =
+    "h-auto! min-h-0 bg-secondary [&>td]:bg-secondary hover:bg-secondary_hover hover:[&>td]:bg-secondary_hover";
+/** Stable thead height so labels/icons do not reflow the header row. */
+const HEAD_COMPACT = "h-9! max-h-9! py-0! px-2.5! align-middle";
+/** Compact Select trigger — shared height/typography for Action, Proxy, Protocol. */
+const SELECT_COMPACT =
+    "w-full min-w-0 [&>button]:h-8 [&>button]:max-h-8 [&>button]:w-full [&>button]:items-center [&>button]:overflow-hidden [&>button>span]:min-w-0 [&>button>span]:py-0! [&>button>span]:pl-2! [&>button>span]:pr-1.5! [&>button>span]:gap-1.5 [&>button_p]:truncate [&>button_p]:text-xs!";
+/** Proxy dropdown wider than the narrow table cell trigger. */
+const PROXY_POPOVER = "min-w-72 w-max max-w-80";
 
 function draftFromPolicy(policy: PolicyDTO | undefined): ProcessDraft {
     if (!policy) {
@@ -178,6 +229,77 @@ function actionSummary(draft: ProcessDraft, proxies: ProxyDTO[]): string {
     return draft.action;
 }
 
+/** Comparable policy snapshot so None vs Proxy-with-fields does not false-match. */
+function draftSignature(draft: ProcessDraft): string {
+    if (!draft.action) {
+        return "none";
+    }
+    if (draft.action !== "proxy") {
+        return draft.action;
+    }
+    return [
+        "proxy",
+        draft.proxyId || "",
+        draft.protocolScope || "BOTH",
+        draft.udpLimitation || "Absent",
+    ].join("|");
+}
+
+function helpersDivergeFromMain(
+    row: AppRowState,
+    drafts: Record<string, ProcessDraft>,
+    mainDraft: ProcessDraft,
+): boolean {
+    if (!row.main || row.groups.length === 0) {
+        return false;
+    }
+    const mainSig = draftSignature(mainDraft);
+    for (const group of row.groups) {
+        const processId = group.processIds?.[0];
+        if (!processId) {
+            continue;
+        }
+        if (draftSignature(drafts[processId] ?? NONE_DRAFT()) !== mainSig) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function draftWithCoercedProtocol(
+    draft: ProcessDraft,
+    proxies: ProxyDTO[],
+    healthByID: Map<string, string>,
+): ProcessDraft {
+    if (draft.action !== "proxy") {
+        return draft;
+    }
+    const proxy = proxies.find((row) => row.id === draft.proxyId);
+    const allowsUDP = proxyAllowsUDP(proxy?.kind, healthByID.get(draft.proxyId));
+    const protocolScope = coerceProtocolScope(draft.protocolScope, allowsUDP);
+    if (protocolScope === (draft.protocolScope || "BOTH")) {
+        return draft;
+    }
+    return { ...draft, protocolScope };
+}
+
+function coerceDraftsForProxyUDP(
+    drafts: Record<string, ProcessDraft>,
+    proxies: ProxyDTO[],
+    healthByID: Map<string, string>,
+): Record<string, ProcessDraft> {
+    let changed = false;
+    const next: Record<string, ProcessDraft> = { ...drafts };
+    for (const [processId, draft] of Object.entries(drafts)) {
+        const coerced = draftWithCoercedProtocol(draft, proxies, healthByID);
+        if (coerced !== draft) {
+            next[processId] = coerced;
+            changed = true;
+        }
+    }
+    return changed ? next : drafts;
+}
+
 function useAppIcon(path: string | undefined) {
     const [src, setSrc] = useState<string | null>(null);
     useEffect(() => {
@@ -198,108 +320,302 @@ function useAppIcon(path: string | undefined) {
     return src;
 }
 
-function AppIconSlot({ path }: { path: string | undefined }) {
+function AppIconSlot({ path, size = "md" }: { path: string | undefined; size?: "sm" | "md" }) {
     const icon = useAppIcon(path);
+    const box = size === "sm" ? "size-5" : "size-6";
     return (
-        <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary ring-1 ring-secondary">
-            {icon ? <img src={icon} alt="" className="size-8" /> : null}
+        <div
+            className={cx(
+                "flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary ring-1 ring-secondary",
+                box,
+            )}
+        >
+            {icon ? <img src={icon} alt="" className={box} /> : null}
         </div>
     );
 }
 
-function ProcessActionControls({
+function ReservedEmpty({ className }: { className: string }) {
+    return (
+        <div className={`flex items-center ${className}`}>
+            <span className="text-tertiary">—</span>
+        </div>
+    );
+}
+
+function ActionCell({
+    draft,
+    onChange,
+}: {
+    draft: ProcessDraft;
+    onChange: (patch: Partial<ProcessDraft>) => void;
+}) {
+    const selected = ACTION_ITEMS.find((item) => item.id === (draft.action || "none"));
+    return (
+        <div className="flex min-w-0 items-center">
+            <Select
+                className={SELECT_COMPACT}
+                size="sm"
+                aria-label="Action"
+                icon={selected?.icon}
+                selectedKey={draft.action || "none"}
+                onSelectionChange={(key) => {
+                    const value = key == null ? "none" : String(key);
+                    onChange({ action: (value === "none" ? "" : value) as ActionKind });
+                }}
+                items={ACTION_ITEMS}
+            >
+                {(item) => {
+                    const action = ACTION_ITEMS.find((row) => row.id === item.id);
+                    return <Select.Item id={item.id} label={item.label} icon={action?.icon} />;
+                }}
+            </Select>
+        </div>
+    );
+}
+
+function ProxyCell({
     draft,
     proxies,
+    guides,
+    healthByID,
     onChange,
 }: {
     draft: ProcessDraft;
     proxies: ProxyDTO[];
+    guides: GuideDTO[];
+    healthByID: Map<string, string>;
     onChange: (patch: Partial<ProcessDraft>) => void;
 }) {
-    const actionKey = draft.action || "none";
-    const protocolKey = draft.protocolScope || "BOTH";
-    const proxyItems = [
-        { id: "", label: "Select proxy…" },
-        ...proxies.map((proxy) => ({ id: proxy.id, label: proxy.name || proxy.id })),
-    ];
-
+    if (draft.action !== "proxy") {
+        return <ReservedEmpty className="w-full" />;
+    }
+    const selectedProxy = proxies.find((row) => row.id === draft.proxyId);
+    const selectedMatch = selectedProxy
+        ? matchProxyGuide(selectedProxy.host, selectedProxy.port, selectedProxy.kind, guides)
+        : null;
+    const selectedLabel = selectedProxy ? selectedProxy.name || selectedProxy.id : "";
+    const triggerIcon: ReactNode = (
+        <ProxyListIcon
+            size="sm"
+            installedPath={selectedMatch?.installedPath}
+            kind={selectedMatch?.kindFallback || selectedProxy?.kind || "socks5"}
+        />
+    );
+    const proxyItems = proxies.map((proxy) => ({
+        id: proxy.id,
+        label: proxy.name || proxy.id,
+        supportingText: proxyHealthLabel(healthByID.get(proxy.id)),
+    }));
     return (
-        <div className="flex min-w-0 flex-col gap-3 sm:items-end">
-            <div className="flex flex-col gap-1.5 sm:items-end">
-                <p className="text-xs font-medium text-tertiary">Action</p>
-                <ButtonGroup
-                    size="sm"
-                    selectedKeys={new Set([actionKey])}
-                    aria-label="Action"
-                    onSelectionChange={(keys) => {
-                        const selected = keys as Set<string> | "all";
-                        if (selected === "all") {
-                            return;
-                        }
-                        const value = String([...selected][0] ?? "");
-                        const action = (value === "none" ? "" : value) as ActionKind;
-                        onChange({ action });
-                    }}
-                >
-                    {ACTION_OPTIONS.map((option) => (
-                        <ButtonGroupItem key={option.value || "none"} id={option.value || "none"}>
-                            {option.label}
-                        </ButtonGroupItem>
-                    ))}
-                </ButtonGroup>
-            </div>
-            {draft.action === "proxy" ? (
-                <>
-                    <Select
-                        className="min-w-0 sm:w-56"
-                        label="Proxy"
-                        selectedKey={draft.proxyId || null}
-                        onSelectionChange={(key) => onChange({ proxyId: key == null ? "" : String(key) })}
-                        items={proxyItems}
-                    >
-                        {(item) => <Select.Item id={item.id} label={item.label} />}
-                    </Select>
-                    <div className="flex flex-col gap-1.5 sm:items-end">
-                        <p className="text-xs font-medium text-tertiary">Protocol</p>
-                        <ButtonGroup
-                            size="sm"
-                            selectedKeys={new Set([protocolKey])}
-                            aria-label="Protocol scope"
-                            onSelectionChange={(keys) => {
-                                const selected = keys as Set<string> | "all";
-                                if (selected === "all") {
-                                    return;
-                                }
-                                const value = String([...selected][0] ?? "BOTH");
-                                onChange({ protocolScope: value });
-                            }}
-                        >
-                            <ButtonGroupItem id="TCP">TCP</ButtonGroupItem>
-                            <ButtonGroupItem id="UDP">UDP</ButtonGroupItem>
-                            <ButtonGroupItem id="BOTH">Both</ButtonGroupItem>
-                        </ButtonGroup>
-                    </div>
-                    <div className="flex flex-col gap-1 sm:items-end">
-                        <Checkbox
-                            label="Direct UDP limitation"
-                            isSelected={draft.udpLimitation === "DirectUDP"}
-                            onChange={(isSelected) => onChange({ udpLimitation: isSelected ? "DirectUDP" : "Absent" })}
+        <div className="flex min-w-0 items-center gap-1.5">
+            <Select
+                className={SELECT_COMPACT}
+                size="sm"
+                aria-label={selectedLabel ? `Proxy ${selectedLabel}` : "Proxy"}
+                placeholder="Select proxy…"
+                icon={draft.proxyId ? triggerIcon : undefined}
+                showSupportingTextInTrigger={false}
+                popoverClassName={PROXY_POPOVER}
+                selectedKey={draft.proxyId || null}
+                onSelectionChange={(key) => onChange({ proxyId: key == null ? "" : String(key) })}
+                items={proxyItems}
+            >
+                {(item) => {
+                    const proxy = proxies.find((row) => row.id === item.id);
+                    const match = matchProxyGuide(
+                        proxy?.host || "127.0.0.1",
+                        proxy?.port || 0,
+                        proxy?.kind || "socks5",
+                        guides,
+                    );
+                    return (
+                        <Select.Item
+                            id={item.id}
+                            label={item.label}
+                            supportingText={item.supportingText}
+                            icon={
+                                <ProxyListIcon
+                                    size="sm"
+                                    installedPath={match.installedPath}
+                                    kind={match.kindFallback || proxy?.kind || "socks5"}
+                                />
+                            }
                         />
-                        <p className="max-w-xs text-xs text-tertiary">When on, UDP for this app is written as Direct.</p>
-                    </div>
-                </>
-            ) : null}
+                    );
+                }}
+            </Select>
         </div>
+    );
+}
+
+function ProtocolCell({
+    draft,
+    allowsUDP,
+    onChange,
+}: {
+    draft: ProcessDraft;
+    allowsUDP: boolean;
+    onChange: (patch: Partial<ProcessDraft>) => void;
+}) {
+    if (draft.action !== "proxy") {
+        return <ReservedEmpty className="w-full" />;
+    }
+    const selectedKey = coerceProtocolScope(draft.protocolScope, allowsUDP);
+    const selected = PROTOCOL_ITEMS.find((item) => item.id === selectedKey);
+    return (
+        <div className="flex min-w-0 items-center">
+            <Select
+                className={SELECT_COMPACT}
+                size="sm"
+                aria-label="Protocol scope"
+                icon={selected?.icon}
+                selectedKey={selectedKey}
+                onSelectionChange={(key) => {
+                    const raw = key == null ? "BOTH" : String(key);
+                    onChange({ protocolScope: coerceProtocolScope(raw, allowsUDP) });
+                }}
+                items={PROTOCOL_ITEMS}
+            >
+                {(item) => {
+                    const protocol = PROTOCOL_ITEMS.find((row) => row.id === item.id);
+                    return (
+                        <Select.Item
+                            id={item.id}
+                            label={item.label}
+                            icon={protocol?.icon}
+                            isDisabled={!allowsUDP && item.id !== "TCP"}
+                        />
+                    );
+                }}
+            </Select>
+        </div>
+    );
+}
+
+function UdpLimitationCell({
+    draft,
+    onChange,
+}: {
+    draft: ProcessDraft;
+    onChange: (patch: Partial<ProcessDraft>) => void;
+}) {
+    if (draft.action !== "proxy") {
+        return <ReservedEmpty className="w-full justify-center" />;
+    }
+    return (
+        <div className="flex items-center justify-center">
+            <Tooltip title="When on, UDP for this app is written as Direct.">
+                <Checkbox
+                    size="sm"
+                    aria-label="Direct UDP"
+                    isSelected={draft.udpLimitation === "DirectUDP"}
+                    onChange={(isSelected) => onChange({ udpLimitation: isSelected ? "DirectUDP" : "Absent" })}
+                />
+            </Tooltip>
+        </div>
+    );
+}
+
+function ApplyToHelpersCell({
+    visible,
+    onApply,
+}: {
+    visible: boolean;
+    onApply?: () => void;
+}) {
+    return (
+        <Table.Cell className={cx(CELL_COMPACT, COL_APPLY)}>
+            <div className="flex items-center justify-center">
+                {visible && onApply ? (
+                    <Tooltip title="Apply to helpers">
+                        <Button
+                            color="tertiary"
+                            size="xs"
+                            aria-label="Apply to helpers"
+                            iconLeading={Copy01}
+                            onClick={onApply}
+                        />
+                    </Tooltip>
+                ) : (
+                    <span className="inline-flex size-7" aria-hidden />
+                )}
+            </div>
+        </Table.Cell>
+    );
+}
+
+function PolicyCells({
+    draft,
+    proxies,
+    guides,
+    healthByID,
+    onChange,
+    applyToHelpers,
+}: {
+    draft: ProcessDraft;
+    proxies: ProxyDTO[];
+    guides: GuideDTO[];
+    healthByID: Map<string, string>;
+    onChange: (patch: Partial<ProcessDraft>) => void;
+    applyToHelpers?: { visible: boolean; onApply: () => void };
+}) {
+    const proxy = proxies.find((row) => row.id === draft.proxyId);
+    const allowsUDP = proxyAllowsUDP(proxy?.kind, healthByID.get(draft.proxyId));
+    return (
+        <>
+            <Table.Cell className={cx(CELL_COMPACT, COL_ACTION)}>
+                <ActionCell draft={draft} onChange={onChange} />
+            </Table.Cell>
+            <Table.Cell className={cx(CELL_COMPACT, COL_PROXY)}>
+                <ProxyCell
+                    draft={draft}
+                    proxies={proxies}
+                    guides={guides}
+                    healthByID={healthByID}
+                    onChange={onChange}
+                />
+            </Table.Cell>
+            <Table.Cell className={cx(CELL_COMPACT, COL_PROTOCOL)}>
+                <ProtocolCell draft={draft} allowsUDP={allowsUDP} onChange={onChange} />
+            </Table.Cell>
+            <Table.Cell className={cx(CELL_COMPACT, COL_UDP)}>
+                <UdpLimitationCell draft={draft} onChange={onChange} />
+            </Table.Cell>
+            <ApplyToHelpersCell visible={!!applyToHelpers?.visible} onApply={applyToHelpers?.onApply} />
+        </>
+    );
+}
+
+function EmptyPolicyCells() {
+    return (
+        <>
+            <Table.Cell className={cx(CELL_COMPACT, COL_ACTION)}>
+                <ReservedEmpty className="w-full" />
+            </Table.Cell>
+            <Table.Cell className={cx(CELL_COMPACT, COL_PROXY)}>
+                <ReservedEmpty className="w-full" />
+            </Table.Cell>
+            <Table.Cell className={cx(CELL_COMPACT, COL_PROTOCOL)}>
+                <ReservedEmpty className="w-full" />
+            </Table.Cell>
+            <Table.Cell className={cx(CELL_COMPACT, COL_UDP)}>
+                <ReservedEmpty className="w-full" />
+            </Table.Cell>
+            <ApplyToHelpersCell visible={false} />
+        </>
     );
 }
 
 export function ProfileEditorDialog() {
     const { id = "" } = useParams();
+    const { data: snapshot } = useSnapshot();
     const [name, setName] = useState("");
     const [baselineName, setBaselineName] = useState("");
     const [drafts, setDrafts] = useState<Record<string, ProcessDraft>>({});
     const [baselineDrafts, setBaselineDrafts] = useState<Record<string, ProcessDraft>>({});
     const [proxies, setProxies] = useState<ProxyDTO[]>([]);
+    const [guides, setGuides] = useState<GuideDTO[]>([]);
     const [rows, setRows] = useState<AppRowState[]>([]);
     const [search, setSearch] = useState("");
     const [configuredOnly, setConfiguredOnly] = useState(false);
@@ -308,6 +624,14 @@ export function ProfileEditorDialog() {
     const [busy, setBusy] = useState(false);
     const [loaded, setLoaded] = useState(false);
     const nameRef = useRef<HTMLInputElement>(null);
+
+    const healthByID = useMemo(() => {
+        const map = new Map<string, string>();
+        for (const proxy of snapshot?.proxies ?? []) {
+            map.set(proxy.id, proxy.health);
+        }
+        return map;
+    }, [snapshot?.proxies]);
 
     const dirty = useMemo(() => {
         if (name !== baselineName) {
@@ -326,8 +650,9 @@ export function ProfileEditorDialog() {
             setLoaded(false);
             setError(null);
             try {
-                const [proxyRows, applicationRows, processRows, profiles] = await Promise.all([
+                const [proxyRows, guideRows, applicationRows, processRows, profiles] = await Promise.all([
                     ProxiesService.List(),
+                    SetupGuidesService.List(false),
                     ApplicationsService.List(),
                     ApplicationsService.ListProcessIdentities(),
                     id ? ProfilesService.List() : Promise.resolve([]),
@@ -336,6 +661,7 @@ export function ProfileEditorDialog() {
                     return;
                 }
                 setProxies(proxyRows);
+                setGuides(guideRows);
                 const groupResults = await Promise.all(
                     applicationRows.map(async (app) => {
                         try {
@@ -463,7 +789,8 @@ export function ProfileEditorDialog() {
     const onDraftChange = (processId: string, patch: Partial<ProcessDraft>) => {
         setDrafts((prev) => {
             const current = prev[processId] ?? NONE_DRAFT();
-            const next = { ...current, ...patch };
+            const merged = { ...current, ...patch };
+            const next = draftWithCoercedProtocol(merged, proxies, healthByID);
             const siblings = siblingIdsFor(processId);
             if (!next.action) {
                 return clearSiblingDrafts(prev, siblings, processId, null);
@@ -472,11 +799,20 @@ export function ProfileEditorDialog() {
         });
     };
 
+    // When proxy health/kind facts change, coerce Protocol on main and helpers.
+    // Do not touch baseline: if the saved profile had UDP/BOTH and we force TCP, Save stays enabled.
+    useEffect(() => {
+        if (!loaded) {
+            return;
+        }
+        setDrafts((prev) => coerceDraftsForProxyUDP(prev, proxies, healthByID));
+    }, [healthByID, loaded, proxies]);
+
     const onApplyToHelpers = (row: AppRowState) => {
         if (!row.main || row.groups.length === 0) {
             return;
         }
-        const source = drafts[row.main.id] ?? NONE_DRAFT();
+        const source = draftWithCoercedProtocol(drafts[row.main.id] ?? NONE_DRAFT(), proxies, healthByID);
         setDrafts((prev) => {
             let next = { ...prev };
             for (const group of row.groups) {
@@ -489,12 +825,17 @@ export function ProfileEditorDialog() {
                     next = clearSiblingDrafts(next, ids, processId, null);
                     continue;
                 }
-                next = clearSiblingDrafts(next, ids, processId, {
-                    action: source.action,
-                    proxyId: source.proxyId,
-                    protocolScope: source.protocolScope,
-                    udpLimitation: source.udpLimitation,
-                });
+                const applied = draftWithCoercedProtocol(
+                    {
+                        action: source.action,
+                        proxyId: source.proxyId,
+                        protocolScope: source.protocolScope,
+                        udpLimitation: source.udpLimitation,
+                    },
+                    proxies,
+                    healthByID,
+                );
+                next = clearSiblingDrafts(next, ids, processId, applied);
             }
             return next;
         });
@@ -551,6 +892,7 @@ export function ProfileEditorDialog() {
 
     return (
         <DialogShell
+            bodyClassName="pt-0"
             footer={
                 <DialogFooter
                     onCancel={onCancel}
@@ -561,17 +903,17 @@ export function ProfileEditorDialog() {
             }
         >
             {!loaded ? (
-                <div className="flex min-h-64 items-center justify-center">
+                <div className="flex min-h-64 items-center justify-center pt-6">
                     <LoadingIndicator label="Loading profile…" />
                 </div>
             ) : (
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col">
                 {error && (
-                    <div className="rounded-lg bg-error-primary px-4 py-3 text-sm text-error-primary ring-1 ring-error_subtle" role="alert">
+                    <div className="mx-0 mt-6 rounded-lg bg-error-primary px-4 py-3 text-sm text-error-primary ring-1 ring-error_subtle" role="alert">
                         {error}
                     </div>
                 )}
-                <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-4 border-b border-secondary bg-primary px-6 pb-4">
+                <div className="sticky top-0 z-20 -mx-6 flex flex-col gap-4 border-b border-secondary bg-primary px-6 pt-6 pb-4">
                     <Input
                         ref={nameRef}
                         label="Profile name"
@@ -594,134 +936,208 @@ export function ProfileEditorDialog() {
                     </div>
                 </div>
                 {rows.length === 0 ? (
-                    <p className="text-sm text-tertiary">
+                    <p className="pt-5 text-sm text-tertiary">
                         No applications yet. Add one on the Applications screen.
                     </p>
                 ) : (
-                    <ul className="divide-y divide-secondary overflow-hidden rounded-lg ring-1 ring-secondary">
-                        {visibleRows.map((row) => {
-                            const mainDraft = row.main ? (drafts[row.main.id] ?? NONE_DRAFT()) : NONE_DRAFT();
-                            const isOpen = !!expanded[row.app.id];
-                            const helperSummary =
-                                row.groups.length > 0
-                                    ? `Helpers · ${row.groups.length} group${row.groups.length === 1 ? "" : "s"} · ${actionSummary(mainDraft, proxies)}`
-                                    : null;
-                            return (
-                                <li key={row.app.id} className="flex min-w-0 flex-col gap-3 px-4 py-3">
-                                    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                        <div className="flex min-w-0 items-center gap-3">
-                                            <AppIconSlot path={row.iconPath} />
-                                            <div className="min-w-0">
-                                                <p className="truncate text-sm font-semibold text-primary">
-                                                    {row.app.displayName}
-                                                </p>
-                                                <p className="truncate text-xs text-tertiary">{row.app.bundleId}</p>
-                                                {row.main ? (
-                                                    <p className="truncate text-xs text-tertiary">
-                                                        {row.main.executableName}
-                                                    </p>
-                                                ) : (
-                                                    <p className="text-xs text-tertiary">No main process in catalog</p>
-                                                )}
-                                            </div>
-                                        </div>
-                                        {row.main ? (
-                                            <ProcessActionControls
-                                                draft={mainDraft}
-                                                proxies={proxies}
-                                                onChange={(patch) => onDraftChange(row.main!.id, patch)}
-                                            />
-                                        ) : null}
-                                    </div>
-                                    {row.groups.length > 0 ? (
-                                        <div className="ml-4 border-l border-secondary pl-4">
-                                            <button
-                                                type="button"
-                                                className="text-left text-sm text-secondary"
-                                                onClick={() =>
-                                                    setExpanded((prev) => ({
-                                                        ...prev,
-                                                        [row.app.id]: !prev[row.app.id],
-                                                    }))
-                                                }
-                                            >
-                                                {helperSummary} {isOpen ? "▾" : "▸"}
-                                            </button>
-                                            {isOpen ? (
-                                                <ul className="mt-2 flex flex-col gap-2">
-                                                    {row.groups.map((group) => {
-                                                        const processId = group.processIds?.[0] || "";
-                                                        const draft = processId
-                                                            ? (drafts[processId] ?? NONE_DRAFT())
-                                                            : NONE_DRAFT();
-                                                        const count = group.executableNames?.length || 1;
-                                                        return (
-                                                            <li
-                                                                key={group.bundleId}
-                                                                className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
-                                                            >
-                                                                <div className="min-w-0 pl-2">
-                                                                    <p className="truncate text-sm text-primary">
-                                                                        {group.displayName || group.bundleId}
-                                                                        {count > 1 ? ` · ${count} processes` : ""}
-                                                                    </p>
-                                                                    <p className="truncate text-xs text-tertiary">
-                                                                        {group.bundleId}
-                                                                    </p>
-                                                                </div>
-                                                                {processId ? (
-                                                                    <ProcessActionControls
-                                                                        draft={draft}
-                                                                        proxies={proxies}
-                                                                        onChange={(patch) =>
-                                                                            onDraftChange(processId, patch)
-                                                                        }
+                    <div className="pt-5">
+                    <div className="overflow-x-auto rounded-lg ring-1 ring-secondary">
+                        <Table aria-label="Profile applications" size="sm" className="table-fixed w-full min-w-[820px]">
+                            <Table.Header className="h-9!">
+                                <Table.Head id="app" isRowHeader label="App" className={cx(COL_APP, HEAD_COMPACT)} />
+                                <Table.Head id="action" label="Action" className={cx(COL_ACTION, HEAD_COMPACT)} />
+                                <Table.Head id="proxy" label="Proxy" className={cx(COL_PROXY, HEAD_COMPACT)} />
+                                <Table.Head id="protocol" label="Protocol" className={cx(COL_PROTOCOL, HEAD_COMPACT)} />
+                                <Table.Head id="udp" label="Direct UDP" className={cx(COL_UDP, HEAD_COMPACT, "text-center")} />
+                                <Table.Head id="apply" label=" " className={cx(COL_APPLY, HEAD_COMPACT)} />
+                            </Table.Header>
+                            <Table.Body>
+                                {visibleRows.flatMap((row) => {
+                                    const mainDraft = row.main ? (drafts[row.main.id] ?? NONE_DRAFT()) : NONE_DRAFT();
+                                    const isOpen = !!expanded[row.app.id];
+                                    const canApplyHelpers = helpersDivergeFromMain(row, drafts, mainDraft);
+                                    const helperSummary =
+                                        row.groups.length > 0
+                                            ? `Helpers · ${row.groups.length} group${row.groups.length === 1 ? "" : "s"} · ${actionSummary(mainDraft, proxies)}`
+                                            : null;
+                                    const out = [
+                                        <Table.Row key={row.app.id} id={row.app.id} className={ROW_COMPACT}>
+                                            <Table.Cell className={cx(CELL_COMPACT, COL_APP)}>
+                                                <div className="flex min-w-0 items-center gap-1.5">
+                                                    {helperSummary ? (
+                                                        <Tooltip title={helperSummary}>
+                                                            <Button
+                                                                color="tertiary"
+                                                                size="xs"
+                                                                aria-expanded={isOpen}
+                                                                aria-label={isOpen ? `Collapse ${helperSummary}` : `Expand ${helperSummary}`}
+                                                                iconLeading={
+                                                                    <ChevronDown
+                                                                        data-icon
+                                                                        aria-hidden="true"
+                                                                        className={cx(
+                                                                            "size-3.5 stroke-[2.25px] transition duration-100 ease-linear",
+                                                                            !isOpen && "-rotate-90",
+                                                                        )}
                                                                     />
-                                                                ) : (
-                                                                    <p className="text-xs text-tertiary">
-                                                                        Confirm helpers first
-                                                                    </p>
-                                                                )}
-                                                            </li>
-                                                        );
-                                                    })}
-                                                    <li className="flex flex-wrap gap-2">
-                                                        <Button
-                                                            color="secondary"
-                                                            size="sm"
-                                                            isDisabled={!row.main}
-                                                            onClick={() => onApplyToHelpers(row)}
-                                                        >
-                                                            Apply app action to helpers
-                                                        </Button>
-                                                        <Button
-                                                            color="secondary"
-                                                            size="sm"
-                                                            onClick={() =>
-                                                                void EditorDialogsService.OpenHelpers(row.app.id)
+                                                                }
+                                                                onClick={() =>
+                                                                    setExpanded((prev) => ({
+                                                                        ...prev,
+                                                                        [row.app.id]: !prev[row.app.id],
+                                                                    }))
+                                                                }
+                                                            />
+                                                        </Tooltip>
+                                                    ) : (
+                                                        <span className="inline-flex size-7 shrink-0" aria-hidden />
+                                                    )}
+                                                    <AppIconSlot path={row.iconPath} />
+                                                    <div className="flex min-w-0 flex-1 items-center gap-1">
+                                                        <p className="min-w-0 truncate text-sm font-semibold text-primary">
+                                                            {row.app.displayName}
+                                                        </p>
+                                                        <Tooltip
+                                                            placement="right"
+                                                            title={row.app.displayName}
+                                                            description={
+                                                                <span className="flex flex-col gap-0.5">
+                                                                    {row.app.bundleId &&
+                                                                    row.app.bundleId !== row.app.displayName ? (
+                                                                        <span>{row.app.bundleId}</span>
+                                                                    ) : null}
+                                                                    {row.main ? (
+                                                                        row.main.executableName &&
+                                                                        row.main.executableName !== row.app.displayName &&
+                                                                        row.main.executableName !== row.app.bundleId ? (
+                                                                            <span>{row.main.executableName}</span>
+                                                                        ) : null
+                                                                    ) : (
+                                                                        <span>No main process in catalog</span>
+                                                                    )}
+                                                                    {helperSummary ? <span>{helperSummary}</span> : null}
+                                                                </span>
                                                             }
                                                         >
-                                                            Review helpers
-                                                        </Button>
-                                                    </li>
-                                                </ul>
-                                            ) : null}
-                                        </div>
-                                    ) : (
-                                        <div className="ml-4">
-                                            <Button
-                                                color="secondary"
-                                                size="sm"
-                                                onClick={() => void EditorDialogsService.OpenHelpers(row.app.id)}
-                                            >
-                                                Review helpers
-                                            </Button>
-                                        </div>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
+                                                            <Button
+                                                                color="tertiary"
+                                                                size="xs"
+                                                                className="size-6 shrink-0 p-0"
+                                                                aria-label={`App details for ${row.app.displayName}`}
+                                                                iconLeading={InfoCircle}
+                                                            />
+                                                        </Tooltip>
+                                                    </div>
+                                                </div>
+                                            </Table.Cell>
+                                            {row.main ? (
+                                                <PolicyCells
+                                                    draft={mainDraft}
+                                                    proxies={proxies}
+                                                    guides={guides}
+                                                    healthByID={healthByID}
+                                                    onChange={(patch) => onDraftChange(row.main!.id, patch)}
+                                                    applyToHelpers={{
+                                                        visible: canApplyHelpers,
+                                                        onApply: () => onApplyToHelpers(row),
+                                                    }}
+                                                />
+                                            ) : (
+                                                <EmptyPolicyCells />
+                                            )}
+                                        </Table.Row>,
+                                    ];
+                                    if (isOpen && row.groups.length > 0) {
+                                        for (const group of row.groups) {
+                                            const processId = group.processIds?.[0] || "";
+                                            const draft = processId
+                                                ? (drafts[processId] ?? NONE_DRAFT())
+                                                : NONE_DRAFT();
+                                            const count = group.executableNames?.length || 1;
+                                            const helperName = group.displayName || group.bundleId;
+                                            const helperExecs = [...new Set((group.executableNames ?? []).filter(Boolean))].filter(
+                                                (name) => name !== helperName && name !== group.bundleId,
+                                            );
+                                            const helperDetailLines = [
+                                                group.bundleId && group.bundleId !== helperName ? group.bundleId : null,
+                                                count === 1 ? "1 process" : `${count} processes`,
+                                                helperExecs.length > 0 ? helperExecs.join(", ") : null,
+                                                group.isUpdater ? "Updater" : null,
+                                                group.sameDeveloper ? "Same developer" : null,
+                                            ].filter((line): line is string => !!line);
+                                            out.push(
+                                                <Table.Row
+                                                    key={`${row.app.id}:${group.bundleId}`}
+                                                    id={`${row.app.id}:${group.bundleId}`}
+                                                    className={ROW_HELPER}
+                                                >
+                                                    <Table.Cell className={cx(CELL_COMPACT, COL_APP)}>
+                                                        <div className="flex min-w-0 items-center gap-1.5 pl-9">
+                                                            <AppIconSlot
+                                                                size="sm"
+                                                                path={appBundlePath(group.representative?.path)}
+                                                            />
+                                                            <p className="min-w-0 truncate text-xs font-medium text-primary">
+                                                                {helperName}
+                                                            </p>
+                                                            <Tooltip
+                                                                placement="right"
+                                                                title={helperName}
+                                                                description={
+                                                                    helperDetailLines.length > 0 ? (
+                                                                        <span className="flex flex-col gap-0.5">
+                                                                            {helperDetailLines.map((line) => (
+                                                                                <span key={line}>{line}</span>
+                                                                            ))}
+                                                                        </span>
+                                                                    ) : undefined
+                                                                }
+                                                            >
+                                                                <Button
+                                                                    color="tertiary"
+                                                                    size="xs"
+                                                                    className="size-6 shrink-0 p-0"
+                                                                    aria-label={`Helper details for ${helperName}`}
+                                                                    iconLeading={InfoCircle}
+                                                                />
+                                                            </Tooltip>
+                                                        </div>
+                                                    </Table.Cell>
+                                                    {processId ? (
+                                                        <PolicyCells
+                                                            draft={draft}
+                                                            proxies={proxies}
+                                                            guides={guides}
+                                                            healthByID={healthByID}
+                                                            onChange={(patch) => onDraftChange(processId, patch)}
+                                                        />
+                                                    ) : (
+                                                        <>
+                                                            <Table.Cell className={cx(CELL_COMPACT, COL_ACTION)}>
+                                                                <p className="text-xs text-tertiary">Confirm helpers first</p>
+                                                            </Table.Cell>
+                                                            <Table.Cell className={cx(CELL_COMPACT, COL_PROXY)}>
+                                                                <ReservedEmpty className="w-full" />
+                                                            </Table.Cell>
+                                                            <Table.Cell className={cx(CELL_COMPACT, COL_PROTOCOL)}>
+                                                                <ReservedEmpty className="w-full" />
+                                                            </Table.Cell>
+                                                            <Table.Cell className={cx(CELL_COMPACT, COL_UDP)}>
+                                                                <ReservedEmpty className="w-full" />
+                                                            </Table.Cell>
+                                                            <ApplyToHelpersCell visible={false} />
+                                                        </>
+                                                    )}
+                                                </Table.Row>,
+                                            );
+                                        }
+                                    }
+                                    return out;
+                                })}
+                            </Table.Body>
+                        </Table>
+                    </div>
+                    </div>
                 )}
             </div>
             )}

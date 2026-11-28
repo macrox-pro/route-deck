@@ -33,7 +33,7 @@ export function Delete(id: string): $CancellablePromise<void> {
 }
 
 /**
- * List returns all profiles.
+ * List returns all profiles with capability hints (RD-081).
  */
 export function List(): $CancellablePromise<$models.ProfileDTO[]> {
     return $Call.ByID(3196402838).then(($result: any) => {

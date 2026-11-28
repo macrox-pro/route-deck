@@ -10,15 +10,15 @@ export const checklistCopy = {
     "checklist.sr.done": "Done: ",
     "checklist.sr.todo": "To do: ",
     "checklist.sr.partial": "Partial: ",
-    "checklist.step.bridge": "ProxyBridge found",
-    "checklist.step.application": "An application is in the catalog",
-    "checklist.step.profile": "A profile is applied",
-    "checklist.step.proxy.missing": "A proxy is Available",
-    "checklist.step.proxy.available": "A proxy is Available",
-    "checklist.step.proxy.udp_limited": "A proxy is Available (UDP limited)",
+    "checklist.step.bridge": "ProxyBridge",
+    "checklist.step.application": "App added",
+    "checklist.step.profile": "Profile applied",
+    "checklist.step.proxy.missing": "Proxy ready",
+    "checklist.step.proxy.available": "Proxy ready",
+    "checklist.step.proxy.udp_limited": "Proxy ready (UDP limited)",
     "checklist.step.proxy.udp_limited.hint":
         "This proxy accepts TCP, but UDP associate failed. RouteDeck can still protect TCP; UDP may stay unprotected or Degraded.",
-    "checklist.step.proxy.checking": "A proxy is Available (checking…)",
+    "checklist.step.proxy.checking": "Proxy ready (checking…)",
     "checklist.step.proxy.checking.hint":
         "RouteDeck is still probing this proxy. Wait a moment, or open Proxies to recheck.",
 } as const;

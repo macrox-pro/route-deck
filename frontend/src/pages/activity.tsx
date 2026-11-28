@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Activity, RefreshCcw01 } from "@untitledui/icons";
+import { Activity, RefreshCcw01, SearchLg } from "@untitledui/icons";
 import { PageHeader } from "@/components/application/page-layout/page-header";
 import { PageShell } from "@/components/application/page-layout/page-shell";
 import { ScreenState } from "@/components/application/page-layout/screen-state";
 import { Badge } from "@/components/base/badges/badges";
 import type { BadgeColors } from "@/components/base/badges/badge-types";
+import type { Selection } from "react-aria-components";
 import { Button } from "@/components/base/buttons/button";
+import { Input } from "@/components/base/input/input";
+import { MultiSelect } from "@/components/base/select/multi-select";
+import { Tooltip } from "@/components/base/tooltip/tooltip";
 import { cx } from "@/utils/cx";
 import { ActivityService } from "@bindings/github.com/macrox-pro/route-deck/internal/adapter/inbound/wails";
 import type { ActivityRecordDTO } from "@bindings/github.com/macrox-pro/route-deck/internal/adapter/inbound/wails";
@@ -19,6 +23,57 @@ const REFRESH_EVENTS = [
     "operation.progress",
     "operation.failed",
 ] as const;
+
+const LEVEL_FILTER_ITEMS = [
+    { id: "DEBUG", label: "DEBUG" },
+    { id: "INFO", label: "INFO" },
+    { id: "WARN", label: "WARN" },
+    { id: "ERROR", label: "ERROR" },
+] as const;
+
+const ALL_LEVEL_KEYS = LEVEL_FILTER_ITEMS.map((item) => item.id);
+
+function recordMatchesLevels(level: string, selected: Selection): boolean {
+    if (selected === "all") {
+        return true;
+    }
+    if (selected.size === 0) {
+        return false;
+    }
+    return selected.has(level.trim().toUpperCase());
+}
+
+function recordMatchesQuery(rec: ActivityRecordDTO, query: string): boolean {
+    const q = query.trim().toLowerCase();
+    if (!q) {
+        return true;
+    }
+    const parts = [rec.msg, rec.err, rec.level, rec.component, rec.proxyId, rec.profileId, rec.bridgeState, rec.protectionState, rec.health, rec.lineClass, rec.operationId];
+    for (const part of parts) {
+        if (part && part.toLowerCase().includes(q)) {
+            return true;
+        }
+    }
+    for (const attr of rec.attrs ?? []) {
+        if (attr.key.toLowerCase().includes(q) || attr.value.toLowerCase().includes(q)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function levelFilterLabel(selected: Selection): string {
+    if (selected === "all") {
+        return "All levels";
+    }
+    if (selected.size === 0) {
+        return "Levels";
+    }
+    if (selected.size === ALL_LEVEL_KEYS.length) {
+        return "All levels";
+    }
+    return [...selected].map(String).join(", ");
+}
 
 function levelColor(level: string): BadgeColors {
     switch (level.trim().toUpperCase()) {
@@ -78,8 +133,39 @@ export function ActivityPage() {
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
+    const [selectedLevels, setSelectedLevels] = useState<Selection>(() => new Set(ALL_LEVEL_KEYS));
+    const [query, setQuery] = useState("");
     const parentRef = useRef<HTMLDivElement>(null);
     const loadMoreLock = useRef(false);
+    const exclusiveSelectRef = useRef(false);
+
+    const visible = useMemo(
+        () =>
+            records.filter(
+                (rec) => recordMatchesLevels(rec.level ?? "", selectedLevels) && recordMatchesQuery(rec, query),
+            ),
+        [query, records, selectedLevels],
+    );
+
+    const onLevelsSelectionChange = useCallback(
+        (keys: Selection) => {
+            if (exclusiveSelectRef.current && keys instanceof Set) {
+                const prev = selectedLevels instanceof Set ? selectedLevels : new Set<string>();
+                const added = [...keys].filter((key) => !prev.has(key));
+                const removed = [...prev].filter((key) => !keys.has(key));
+                if (added.length === 1) {
+                    setSelectedLevels(new Set([added[0]]));
+                    return;
+                }
+                if (removed.length === 1 && added.length === 0) {
+                    setSelectedLevels(new Set([removed[0]]));
+                    return;
+                }
+            }
+            setSelectedLevels(keys);
+        },
+        [selectedLevels],
+    );
 
     const reload = useCallback(async () => {
         setLoading(true);
@@ -141,7 +227,7 @@ export function ActivityPage() {
 
     // Docs: https://tanstack.com/virtual/latest/docs/framework/react/react-virtual
     const rowVirtualizer = useVirtualizer({
-        count: records.length,
+        count: visible.length,
         getScrollElement: () => parentRef.current,
         estimateSize: () => 88,
         overscan: 12,
@@ -159,10 +245,10 @@ export function ActivityPage() {
         if (!lastVirtualItem || !hasMore || loading || loadingMore) {
             return;
         }
-        if (lastVirtualItem.index >= records.length - 4) {
+        if (lastVirtualItem.index >= visible.length - 4) {
             void loadMore();
         }
-    }, [hasMore, lastVirtualItem, loadMore, loading, loadingMore, records.length]);
+    }, [hasMore, lastVirtualItem, loadMore, loading, loadingMore, visible.length]);
 
     return (
         <PageShell className="min-h-0 flex-1">
@@ -171,25 +257,56 @@ export function ActivityPage() {
                 titleAddon={
                     records.length > 0 ? (
                         <Badge color="gray" type="modern" size="sm">
-                            {records.length}
+                            {visible.length}
                             {hasMore ? "+" : ""} events
                         </Badge>
                     ) : null
                 }
                 description="What RouteDeck did on this Mac, newest first."
-                actions={
+            />
+
+            <div className="flex shrink-0 items-center gap-3">
+                <Input
+                    aria-label="Search activity"
+                    icon={SearchLg}
+                    size="md"
+                    value={query}
+                    onChange={setQuery}
+                    placeholder="Search events"
+                    className="min-w-0 flex-1 [&_input]:min-h-10"
+                />
+                <div
+                    className="shrink-0"
+                    onPointerDownCapture={(event) => {
+                        exclusiveSelectRef.current = event.ctrlKey || event.metaKey;
+                    }}
+                >
+                    <MultiSelect
+                        className="w-48 [&_button]:min-h-10"
+                        size="md"
+                        placeholder="Levels"
+                        items={[...LEVEL_FILTER_ITEMS]}
+                        selectedKeys={selectedLevels}
+                        onSelectionChange={onLevelsSelectionChange}
+                        showFooter={false}
+                        showSearch={false}
+                        selectedCountFormatter={() => levelFilterLabel(selectedLevels)}
+                    >
+                        {(item) => <MultiSelect.Item id={item.id} label={item.label} selectionIndicator="checkbox" />}
+                    </MultiSelect>
+                </div>
+                <Tooltip title="Refresh">
                     <Button
                         color="secondary"
                         size="md"
                         iconLeading={RefreshCcw01}
+                        aria-label="Refresh"
                         onClick={() => void reload()}
                         isDisabled={loading || loadingMore}
                         isLoading={loading && records.length > 0}
-                    >
-                        Refresh
-                    </Button>
-                }
-            />
+                    />
+                </Tooltip>
+            </div>
 
             {error ? (
                 <div className="shrink-0 rounded-lg bg-error-primary px-4 py-3 text-sm text-error-primary ring-1 ring-error_subtle" role="alert">
@@ -208,7 +325,20 @@ export function ActivityPage() {
                 />
             ) : null}
 
-            {records.length > 0 ? (
+            {!loading && !error && records.length > 0 && visible.length === 0 ? (
+                <ScreenState
+                    state="empty"
+                    icon={Activity}
+                    title={query.trim() ? "No matching events" : "No events at these levels"}
+                    description={
+                        query.trim()
+                            ? "Try another search or clear the query."
+                            : "Select one or more levels in the filter."
+                    }
+                />
+            ) : null}
+
+            {visible.length > 0 ? (
                 <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-primary ring-1 ring-secondary">
                     <div className="flex shrink-0 items-center gap-3 border-b border-secondary bg-secondary px-4 py-2 text-xs font-medium text-tertiary">
                         <span className="w-18 shrink-0">Time</span>
@@ -229,7 +359,7 @@ export function ActivityPage() {
                             }}
                         >
                             {virtualItems.map((virtualItem) => {
-                                const rec = records[virtualItem.index];
+                                const rec = visible[virtualItem.index];
                                 const time = formatActivityTime(rec.time);
                                 const meta = (rec.attrs ?? []).filter((attr) => attr.key !== "err");
                                 const level = rec.level || "—";

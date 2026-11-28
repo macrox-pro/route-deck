@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Events } from "@wailsio/runtime";
-import { Grid01, SearchLg } from "@untitledui/icons";
+import { Grid01, SearchLg, Tool01 } from "@untitledui/icons";
 import { InlineAlert } from "@/components/application/page-layout/inline-alert";
 import { PageHeader } from "@/components/application/page-layout/page-header";
 import { PageSection } from "@/components/application/page-layout/page-section";
@@ -11,6 +11,7 @@ import { Button } from "@/components/base/buttons/button";
 import { Checkbox } from "@/components/base/checkbox/checkbox";
 import { Dropdown } from "@/components/base/dropdown/dropdown";
 import { Input } from "@/components/base/input/input";
+import { Tooltip } from "@/components/base/tooltip/tooltip";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { appBundlePath } from "@/utils/app-bundle-path";
 import { loadAppIcon } from "@/utils/load-app-icon";
@@ -178,10 +179,17 @@ function CatalogRow({
                         <p className="truncate text-xs text-tertiary">{identityLabel}</p>
                     </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <Button color="secondary" size="sm" isLoading={busy} onClick={() => onReviewHelpers(app.id)}>
-                        Review helpers
-                    </Button>
+                <div className="flex shrink-0 flex-wrap items-center gap-1">
+                    <Tooltip title="Review helpers">
+                        <Button
+                            color="tertiary"
+                            size="sm"
+                            iconLeading={Tool01}
+                            aria-label="Review helpers"
+                            isLoading={busy}
+                            onClick={() => onReviewHelpers(app.id)}
+                        />
+                    </Tooltip>
                     <Dropdown.Root>
                         <Dropdown.DotsButton />
                         <Dropdown.Popover>

@@ -22,6 +22,8 @@ export interface SelectProps extends Omit<AriaSelectProps<SelectItemType>, "chil
     popoverClassName?: string;
     /** Leading icon shown in the trigger, used as a fallback when the selected item has no icon of its own. Accepts a component reference or a rendered element. */
     icon?: FC | ReactNode;
+    /** When false, supporting text is list-only and omitted from the closed trigger (default true). */
+    showSupportingTextInTrigger?: boolean;
     /** The dropdown contents: either `Select.Item` elements, or a render function called with each entry of `items`. */
     children: ReactNode | ((item: SelectItemType) => ReactNode);
 }
@@ -43,14 +45,26 @@ interface SelectValueProps {
     ref?: Ref<HTMLButtonElement>;
     /** Leading icon shown in the trigger when the selected item has no icon of its own. */
     icon?: FC | ReactNode;
+    /** When false, omit supporting text from the closed trigger. */
+    showSupportingTextInTrigger?: boolean;
 }
 
-const SelectValue = ({ isOpen, isFocused, isDisabled, isInvalid, size, placeholder, icon, ref }: SelectValueProps) => {
+const SelectValue = ({
+    isOpen,
+    isFocused,
+    isDisabled,
+    isInvalid,
+    size,
+    placeholder,
+    icon,
+    showSupportingTextInTrigger = true,
+    ref,
+}: SelectValueProps) => {
     return (
         <AriaButton
             ref={ref}
             className={cx(
-                "relative flex w-full cursor-pointer items-center rounded-lg bg-primary shadow-xs ring-1 ring-primary outline-hidden transition duration-100 ease-linear ring-inset",
+                "relative flex w-full min-w-0 cursor-pointer items-center rounded-lg bg-primary shadow-xs ring-1 ring-primary outline-hidden transition duration-100 ease-linear ring-inset",
                 (isFocused || isOpen) && "ring-2 ring-brand",
                 isDisabled && "cursor-not-allowed opacity-50",
                 isInvalid && "ring-error_subtle",
@@ -60,12 +74,12 @@ const SelectValue = ({ isOpen, isFocused, isDisabled, isInvalid, size, placehold
             <AriaSelectValue<SelectItemType>
                 className={(state) =>
                     cx(
-                        "flex h-max w-full items-center justify-start truncate text-left align-middle",
+                        "flex h-max w-full min-w-0 items-center justify-start text-left align-middle",
 
                         sizes[size].root,
 
                         // With icon
-                        (state.selectedItems[0]?.icon || icon) && sizes[size].withIcon,
+                        (state.selectedItems[0]?.icon || state.selectedItems[0]?.avatarUrl || icon) && sizes[size].withIcon,
 
                         // Icon styles
                         "*:data-icon:shrink-0 *:data-icon:text-fg-quaternary",
@@ -87,12 +101,14 @@ const SelectValue = ({ isOpen, isFocused, isDisabled, isInvalid, size, placehold
                             ) : null}
 
                             {selectedItem ? (
-                                <section className={cx("flex w-full truncate", sizes[size].textContainer)}>
+                                <section className={cx("flex min-w-0 flex-1 flex-col justify-center", sizes[size].textContainer)}>
                                     <p className={cx("truncate font-medium text-primary", sizes[size].text)}>{selectedItem?.label}</p>
-                                    {selectedItem?.supportingText && <p className={cx("text-tertiary", sizes[size].text)}>{selectedItem?.supportingText}</p>}
+                                    {showSupportingTextInTrigger && selectedItem?.supportingText ? (
+                                        <p className={cx("truncate text-tertiary", sizes[size].text)}>{selectedItem.supportingText}</p>
+                                    ) : null}
                                 </section>
                             ) : (
-                                <p className={cx("text-placeholder", sizes[size].text)}>{placeholder}</p>
+                                <p className={cx("min-w-0 flex-1 truncate text-placeholder", sizes[size].text)}>{placeholder}</p>
                             )}
 
                             <ChevronDown
@@ -117,6 +133,8 @@ const Select = ({
     hint,
     tooltip,
     hideRequiredIndicator,
+    showSupportingTextInTrigger = true,
+    popoverClassName,
     className,
     ...rest
 }: SelectProps) => {
@@ -131,9 +149,14 @@ const Select = ({
                             </Label>
                         )}
 
-                        <SelectValue {...state} {...{ size, placeholder }} icon={icon} />
+                        <SelectValue
+                            {...state}
+                            {...{ size, placeholder }}
+                            icon={icon}
+                            showSupportingTextInTrigger={showSupportingTextInTrigger}
+                        />
 
-                        <Popover size={size} className={rest.popoverClassName}>
+                        <Popover size={size} className={popoverClassName}>
                             <AriaListBox items={items} className="size-full outline-hidden">
                                 {children}
                             </AriaListBox>

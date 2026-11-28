@@ -172,7 +172,7 @@ Dashboard content order:
 
 Do not stack a glossary under the title.
 
-Lists are rows: leading icon (32px), name, one muted meta line, trailing status, then one or two visible `sm` actions, then `Dropdown.DotsButton` for secondary and destructive actions. Destructive items come last after a separator. `ButtonGroup` is only for mutually exclusive choices, not for packing unrelated buttons.
+Lists are rows: leading icon (32px), name, one muted meta line, trailing status, then optional visible `sm` actions, then `Dropdown.DotsButton` for Edit and other secondary/destructive actions. Destructive items come last after a separator. When a row has a dots menu, any remaining visible actions next to it are icon-only (`tertiary` or quieter) with a tooltip and `aria-label`—prefer the menu for Edit; keep only high-frequency or stateful actions outside it (Set desired, Review helpers). `ButtonGroup` is only for mutually exclusive choices, not for packing unrelated buttons.
 
 Dialogs keep the sizes and footer rules in `docs/engineering/desktop-ux.md`. Body scrolls. Title and footer stay. macOS footer order is Cancel then Save.
 
@@ -228,7 +228,7 @@ motion:
 
 - Tone: precise and short. Say what the control does and what state the snapshot reported. Skip implementation lectures in page subtitles.
 - Capitalization: sentence case for buttons, form labels, and empty states ("New profile", "Recheck health"). Navigation labels and page titles stay single title-case nouns (Dashboard, Proxies, Activity).
-- Terminology: Protection states are the closed words Active, Degraded, Inactive, Unprotected, Failed, Unknown, Initializing. Applied is a profile fact, not a protection state. Proxy health display words are Healthy, Unreachable, Auth failed, Checking, and the TCP / UDP pair. Do not rename them in the UI.
+- Terminology: Protection states are the closed words Active, Degraded, Inactive, Unprotected, Failed, Unknown, Initializing. Applied is a profile fact, not a protection state. Proxy health display words are Healthy, Unreachable, Auth failed, Checking, and the TCP / UDP pair. Do not rename them in the UI. Hover tooltips explain what each health state means for the user; they must not replace those display words.
 - Buttons name the outcome. Save, Apply, Stop, Delete. Not OK, Submit, or Continue.
 - Empty states name the missing object and the next action ("No proxies yet" plus "New proxy"). Loading states name the object ("Loading snapshot…"). Errors say what failed and the next step, in the existing alert pattern (`role="alert"`, error surface, error text).
 - Numbers and addresses: times in Activity stay 24-hour local. Hosts, ports, and bundle ids use `typography.mono`.
@@ -242,7 +242,7 @@ Use the files below. Add missing Untitled pieces with `npx untitledui@latest add
 - **Inputs and selects** → `@frontend/src/components/base/input/input.tsx`, `@frontend/src/components/base/select/select.tsx` — label above the field, hint under it, error text under the hint. Focus ring uses burgundy, not system blue.
 - **Toggles and checkboxes** → `@frontend/src/components/base/toggle/toggle.tsx`, `@frontend/src/components/base/checkbox/checkbox.tsx` — selected fill is burgundy. Settings rows keep the label on the left and the control on the right, as Settings already does.
 - **Badges** → `@frontend/src/components/base/badges/badges.tsx` — protection via `@frontend/src/components/application/protection-badge/protection-badge.tsx`, health via `@frontend/src/components/application/proxy-health-badge/proxy-health-badge.tsx`. Burgundy is not a status color.
-- **Lists** — product rows, not the data table, until a screen needs sorting. Container: hairline, `rounded.lg`, divided rows, 12px vertical padding.
+- **Lists** — product rows, not the data table, until a screen needs sorting. Container: hairline, `rounded.lg`, divided rows, 12px vertical padding. Exception: the profile editor apps section uses Untitled UI `Table` (App | Action | Proxy | Protocol | UDP lim.) for columnar policy editing.
 - **Empty states** → `@frontend/src/components/application/empty-state/empty-state.tsx` — same composition as Activity. Featured icon theme `modern`, color `gray`.
 - **Sidebar** → `@frontend/src/components/application/app-navigation/sidebar-navigation/sidebar-simple.tsx` — selected item: burgundy icon and label on `surface-strong`. Unselected icons stay quaternary. Collapsed rail keeps tooltips.
 - **Dialogs** → `@frontend/src/components/application/dialog-shell/dialog-shell.tsx` — native frame, rules in `docs/engineering/desktop-ux.md`.

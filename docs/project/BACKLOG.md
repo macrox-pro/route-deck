@@ -11,7 +11,7 @@ Feature-drift rule: `STATUS.md` current task, this index, and `HANDOFF.md` task 
 1. Use this file as an **index only**. Do not paste full task bodies here.
 2. Open **one** task file: `docs/project/tasks/RD-XXX.md` matching `STATUS.md`.
 3. MUST NOT `@` every file under `docs/project/tasks/` in one session.
-4. DONE tasks live in [`COMPLETED.md`](COMPLETED.md) (one-line rows). Full bodies are removed from `tasks/` and remain in git history. Do not load COMPLETED unless the owner asks.
+4. DONE tasks live in [`COMPLETED.md`](COMPLETED.md) (one-line rows). Full task bodies are removed from `tasks/` and remain in git history. Do not load COMPLETED unless the owner asks.
 
 ## Active
 
@@ -20,4 +20,4 @@ Feature-drift rule: `STATUS.md` current task, this index, and `HANDOFF.md` task 
 
 ## Done
 
-Archived one-liners: [`COMPLETED.md`](COMPLETED.md) (RD-000..RD-076). Full task files removed from `tasks/`; recover from git if needed.
+Archived one-liners: [`COMPLETED.md`](COMPLETED.md) (RD-000..RD-081). Full task files removed from `tasks/`; recover from git if needed.

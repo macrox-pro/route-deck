@@ -38,6 +38,7 @@ export {
     GuideStepDTO,
     HelperDTO,
     HelperGroupDTO,
+    HintDTO,
     InstalledApplicationDTO,
     PolicyDTO,
     ProcessIdentityDTO,

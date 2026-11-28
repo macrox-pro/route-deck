@@ -1,7 +1,7 @@
 import { AlertCircle, AlertTriangle, CheckCircle, Loading02, XCircle } from "@untitledui/icons";
 import { BadgeWithIcon } from "@/components/base/badges/badges";
 import type { BadgeColors } from "@/components/base/badges/badge-types";
-import { proxyHealthLabel } from "@/utils/proxy-health-label";
+import { proxyHealthDescription, proxyHealthLabel } from "@/utils/proxy-health-label";
 
 type HealthVisual = {
     color: BadgeColors;
@@ -36,10 +36,11 @@ interface ProxyHealthBadgeProps {
 /**
  * Closed ProxyHealth wire tokens as pill badges with icons.
  * TCPAvailableUDPUnavailable renders as two pills: TCP (success) + UDP (warning).
+ * Hover title uses locked user descriptions (RD-078); visible labels stay DESIGN.md words.
  */
 export function ProxyHealthBadge({ health, size = "sm" }: ProxyHealthBadgeProps) {
     const token = health || "Unknown";
-    const title = proxyHealthLabel(token);
+    const title = proxyHealthDescription(token);
 
     if (token === "TCPAvailableUDPUnavailable") {
         return (
@@ -56,8 +57,10 @@ export function ProxyHealthBadge({ health, size = "sm" }: ProxyHealthBadgeProps)
 
     const visual = visualFor(token);
     return (
-        <BadgeWithIcon color={visual.color} size={size} type="pill-color" iconLeading={visual.icon} className="shrink-0">
-            {visual.label}
-        </BadgeWithIcon>
+        <span className="inline-flex shrink-0" title={title}>
+            <BadgeWithIcon color={visual.color} size={size} type="pill-color" iconLeading={visual.icon}>
+                {visual.label}
+            </BadgeWithIcon>
+        </span>
     );
 }

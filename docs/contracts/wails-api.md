@@ -23,9 +23,22 @@ MUST NOT invent methods. Read the installed module or the v3 docs before adding 
 
 `Apply` returns an `operation_id` immediately and runs confirm asynchronously. Progress and failure use product events. The client must reload the snapshot after events; events are not proof of `Active`. Snapshot `appliedConfirmed` means the CLI confirmed a profile; it is not the same as Protection `Active`. Snapshot proxy rows include `kind`, `host`, and `port` for UI matching (icons/labels); health wire tokens are unchanged.
 
+### Capability hints (RD-081)
+
+`HintDTO` is `{ id, attrs }`. Go emits closed `id` tokens only (no user-facing English). Frontend maps copy by ID for future i18n. Attr keys are machine-only: `proxy_id`, `profile_id`.
+
+Closed IDs: `proxy_unreachable` | `proxy_auth_failed` | `udp_limited` | `http_udp` | `direct_udp` | `degraded_generic`.
+
+| Surface | Source |
+| --- | --- |
+| Dashboard | `SnapshotDTO.hints` — Applied (if confirmed) ∪ Desired (if set); `degraded_generic` when Protection is Degraded and no more-specific ID |
+| Profiles | `ProfileDTO.hints` per profile vs current proxy health; `degraded_generic` only on Desired when Degraded and no specific |
+
+Proxies list shows health badges only (no capability-hint alerts). React MUST NOT re-derive Proxy/Direct/Block/UDP rules from catalog fields. Reload Profiles `List` on `proxy.health.changed` and `protection.state.changed` as well as `catalog.changed`.
+
 `ApplicationsService.InspectHelpers` re-inspects a catalog application path and returns helper candidates plus `pendingCount`. It does not save them; callers must use `ConfirmHelpers` (ADR-0014). `ConfirmHelpers` is a sync: checked groups are upserted (one identity per bundle id; path refresh on re-confirm); unchecked groups delete every identity with that bundle id, or return `ErrReferenced` if any profile references any of them. `ListHelperGroups` returns Go-built groups for Profiles and the helpers dialog. Product event `catalog.changed` fires after catalog mutations so other windows refetch; events are not the source of truth.
 
-`EditorDialogsService` opens reused native-frame windows (`profile`, `proxy`, `helpers`) with `AttachModal` + parent `SetEnabled(false)`. Bindings return immediately. Dirty close uses `Dialog.Question` ("Discard changes?"). See ADR-0014 and `docs/engineering/desktop-ux.md`.
+`EditorDialogsService` opens reused native-frame windows (`profile`, `proxy`, `helpers`) with parent `SetEnabled(false)` (no `AttachModal` / no macOS sheet — ADR-0022). Bindings return immediately. Dirty close uses `Dialog.Question` ("Discard changes?"). See ADR-0014, ADR-0022, and `docs/engineering/desktop-ux.md`.
 
 `UtilityWindowsService` opens reused native-frame windows (`guides`, `about`) **without** disabling the main window. Implementation lives in `utilities.go` (avoid the `*_windows.go` OS filename suffix). No dirty tracking. Appearance recreate and Quit force-close them via `CloseAllForced`. See ADR-0020.
 

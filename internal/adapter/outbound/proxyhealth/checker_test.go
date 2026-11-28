@@ -3,6 +3,7 @@ package proxyhealth_test
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -137,39 +138,194 @@ func TestCheckHTTPDialUnavailable(t *testing.T) {
 	}
 }
 
-func TestCheckSOCKS5Available(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+func TestCheckSOCKS5(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  socks5FakeConfig
+		want domain.ProxyHealth
+	}{
+		{
+			name: "connect_udp_available",
+			cfg: socks5FakeConfig{
+				connectREP: 0x00,
+				udpREP:     0x00,
+			},
+			want: domain.ProxyHealthAvailable,
+		},
+		{
+			name: "connect_ok_udp_fail",
+			cfg: socks5FakeConfig{
+				connectREP: 0x00,
+				udpREP:     0x05,
+			},
+			want: domain.ProxyHealthTCPAvailableUDPUnavailable,
+		},
+		{
+			name: "connect_refused",
+			cfg: socks5FakeConfig{
+				connectREP:    0x05,
+				refuseConnect: true,
+			},
+			want: domain.ProxyHealthUnavailable,
+		},
+		{
+			name: "auth_failed_method_ff",
+			cfg: socks5FakeConfig{
+				methodFF: true,
+			},
+			want: domain.ProxyHealthAuthenticationFailed,
+		},
 	}
-	defer func() { _ = ln.Close() }()
-	go serveSOCKS5(t, ln, false)
-	host, port := splitAddr(t, ln.Addr().String())
-	endpoint, err := domain.NewProxyEndpoint("p", "socks", domain.ProxyKindSOCKS5, host, port, "kc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := (&proxyhealth.Checker{DialTimeout: time.Second}).Check(context.Background(), endpoint, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != domain.ProxyHealthAvailable {
-		t.Fatalf("health = %q", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ln.Close() }()
+			errCh := make(chan error, 1)
+			go serveSOCKS5(t, ln, tt.cfg, errCh)
+			host, port := splitAddr(t, ln.Addr().String())
+			endpoint, err := domain.NewProxyEndpoint("p", "socks", domain.ProxyKindSOCKS5, host, port, "kc")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := (&proxyhealth.Checker{DialTimeout: time.Second}).Check(context.Background(), endpoint, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Fatalf("health = %q, want %q", got, tt.want)
+			}
+			select {
+			case serveErr := <-errCh:
+				if serveErr != nil {
+					t.Fatal(serveErr)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("server did not finish")
+			}
+		})
 	}
 }
 
 func TestCheckUnavailable(t *testing.T) {
-	endpoint, err := domain.NewProxyEndpoint("p", "x", domain.ProxyKindSOCKS5, "127.0.0.1", 1, "kc")
-	if err != nil {
-		t.Fatal(err)
+	t.Run("dial_unavailable", func(t *testing.T) {
+		endpoint, err := domain.NewProxyEndpoint("p", "x", domain.ProxyKindSOCKS5, "127.0.0.1", 1, "kc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := (&proxyhealth.Checker{DialTimeout: 50 * time.Millisecond}).Check(context.Background(), endpoint, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != domain.ProxyHealthUnavailable {
+			t.Fatalf("health = %q", got)
+		}
+	})
+}
+
+type socks5FakeConfig struct {
+	methodFF      bool
+	connectREP    byte
+	udpREP        byte
+	refuseConnect bool
+}
+
+func serveSOCKS5(t *testing.T, ln net.Listener, cfg socks5FakeConfig, errCh chan<- error) {
+	t.Helper()
+
+	handle := func(expectCMD byte) error {
+		conn, err := ln.Accept()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = conn.Close() }()
+
+		buf := make([]byte, 16)
+		if _, err := io.ReadFull(conn, buf[:2]); err != nil {
+			return err
+		}
+		nmethods := int(buf[1])
+		if _, err := io.ReadFull(conn, buf[:nmethods]); err != nil {
+			return err
+		}
+		if cfg.methodFF {
+			_, err = conn.Write([]byte{0x05, 0xFF})
+			return err
+		}
+		if _, err := conn.Write([]byte{0x05, 0x00}); err != nil {
+			return err
+		}
+
+		reqHead := make([]byte, 4)
+		if _, err := io.ReadFull(conn, reqHead); err != nil {
+			return err
+		}
+		if reqHead[0] != 0x05 {
+			return fmt.Errorf("bad VER %#x", reqHead[0])
+		}
+		cmd := reqHead[1]
+		if cmd != expectCMD {
+			return fmt.Errorf("unexpected CMD %#x want %#x", cmd, expectCMD)
+		}
+		atyp := reqHead[3]
+		switch atyp {
+		case 0x01:
+			rest := make([]byte, 6)
+			if _, err := io.ReadFull(conn, rest); err != nil {
+				return err
+			}
+		case 0x03:
+			lenBuf := make([]byte, 1)
+			if _, err := io.ReadFull(conn, lenBuf); err != nil {
+				return err
+			}
+			n := int(lenBuf[0])
+			rest := make([]byte, n+2)
+			if _, err := io.ReadFull(conn, rest); err != nil {
+				return err
+			}
+			if expectCMD == 0x01 {
+				host := string(rest[:n])
+				port := int(rest[n])<<8 | int(rest[n+1])
+				if host != "example.com" || port != 443 {
+					return fmt.Errorf("CONNECT target %q:%d want example.com:443", host, port)
+				}
+			}
+		case 0x04:
+			rest := make([]byte, 18)
+			if _, err := io.ReadFull(conn, rest); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("bad ATYP %#x", atyp)
+		}
+
+		rep := byte(0x00)
+		switch expectCMD {
+		case 0x01:
+			rep = cfg.connectREP
+		case 0x03:
+			rep = cfg.udpREP
+		}
+		_, err = conn.Write([]byte{0x05, rep, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+		return err
 	}
-	got, err := (&proxyhealth.Checker{DialTimeout: 50 * time.Millisecond}).Check(context.Background(), endpoint, nil)
-	if err != nil {
-		t.Fatal(err)
+
+	if cfg.methodFF {
+		errCh <- handle(0x01)
+		return
 	}
-	if got != domain.ProxyHealthUnavailable {
-		t.Fatalf("health = %q", got)
+	if err := handle(0x01); err != nil {
+		errCh <- err
+		return
 	}
+	if cfg.refuseConnect {
+		errCh <- nil
+		return
+	}
+	errCh <- handle(0x03)
 }
 
 func readHTTPRequestHead(conn net.Conn) (string, error) {
@@ -186,33 +342,6 @@ func readHTTPRequestHead(conn net.Conn) (string, error) {
 		}
 	}
 	return strings.Join(lines, ""), nil
-}
-
-func serveSOCKS5(t *testing.T, ln net.Listener, requireAuth bool) {
-	t.Helper()
-	conn, err := ln.Accept()
-	if err != nil {
-		return
-	}
-	defer func() { _ = conn.Close() }()
-	buf := make([]byte, 16)
-	if _, err := io.ReadFull(conn, buf[:2]); err != nil {
-		return
-	}
-	nmethods := int(buf[1])
-	if _, err := io.ReadFull(conn, buf[:nmethods]); err != nil {
-		return
-	}
-	if requireAuth {
-		_, _ = conn.Write([]byte{0x05, 0x02})
-		return
-	}
-	_, _ = conn.Write([]byte{0x05, 0x00})
-	req := make([]byte, 10)
-	if _, err := io.ReadFull(conn, req); err != nil {
-		return
-	}
-	_, _ = conn.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 }
 
 func splitAddr(t *testing.T, addr string) (string, int) {

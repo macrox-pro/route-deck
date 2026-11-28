@@ -129,22 +129,21 @@ export function ProgressSteps({
                 <ol
                     className={
                         compact
-                            ? "grid grid-cols-1 gap-x-4 gap-y-2 min-[640px]:grid-cols-2"
+                            ? "grid grid-cols-2 gap-x-4 gap-y-2"
                             : "flex flex-wrap items-center gap-2"
                     }
                     aria-label={checklistMessage("checklist.title")}
                 >
                     {steps.map((step) => {
                         const isCurrent = step.id === resolvedCurrent;
-                        const clickable = !!onSelect && !compact;
+                        const clickable = !!onSelect;
                         const item = (
                             <>
                                 <StepDisk step={step} isCurrent={isCurrent} size={compact ? "xs" : "sm"} />
                                 <span
                                     className={cx(
-                                        compact
-                                            ? "min-w-0 text-xs leading-4"
-                                            : "sr-only sm:not-sr-only sm:max-w-[8rem] sm:truncate sm:text-xs",
+                                        "min-w-0 text-xs leading-4",
+                                        !compact && "sm:text-xs",
                                         step.status === "partial"
                                             ? "text-warning-primary"
                                             : step.status === "done"
@@ -163,7 +162,7 @@ export function ProgressSteps({
                                 {clickable ? (
                                     <button
                                         type="button"
-                                        className="flex items-center gap-2 rounded-md transition duration-100 hover:bg-secondary_hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                        className="flex min-w-0 items-center gap-2 rounded-md text-left transition duration-100 hover:bg-secondary_hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                                         onClick={() => onSelect?.(step.id)}
                                     >
                                         {item}
@@ -175,7 +174,7 @@ export function ProgressSteps({
                         );
                     })}
                 </ol>
-                {compact ? null : <p className="text-xs text-tertiary">{subtitle}</p>}
+                <p className="text-xs text-tertiary">{subtitle}</p>
             </div>
         );
     }

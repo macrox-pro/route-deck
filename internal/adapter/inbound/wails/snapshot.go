@@ -20,6 +20,12 @@ type ProxyRowDTO struct {
 	Health string `json:"health"`
 }
 
+// HintDTO is one capability hint. ID is a closed token; attrs are machine keys only.
+type HintDTO struct {
+	ID    string            `json:"id"`
+	Attrs map[string]string `json:"attrs,omitempty"`
+}
+
 // SnapshotDTO is the frontend snapshot. Domain types are not exposed.
 type SnapshotDTO struct {
 	Bridge                    string        `json:"bridge"`
@@ -36,6 +42,7 @@ type SnapshotDTO struct {
 	RecheckPending            bool          `json:"recheckPending"`
 	DatabaseError             string        `json:"databaseError"`
 	Proxies                   []ProxyRowDTO `json:"proxies"`
+	Hints                     []HintDTO     `json:"hints"`
 }
 
 // SnapshotReader is the application snapshot use case.
@@ -105,5 +112,20 @@ func mapSnapshot(result service.SnapshotResult) SnapshotDTO {
 		RecheckPending:            result.RecheckPending,
 		DatabaseError:             result.DatabaseError,
 		Proxies:                   proxies,
+		Hints:                     mapHints(result.Hints),
 	}
+}
+
+func mapHints(hints []service.CapabilityHint) []HintDTO {
+	if len(hints) == 0 {
+		return []HintDTO{}
+	}
+	out := make([]HintDTO, 0, len(hints))
+	for _, h := range hints {
+		out = append(out, HintDTO{
+			ID:    string(h.ID),
+			Attrs: h.Attrs,
+		})
+	}
+	return out
 }

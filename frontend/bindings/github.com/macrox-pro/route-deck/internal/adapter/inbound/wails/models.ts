@@ -591,6 +591,35 @@ export class HelperGroupDTO {
 }
 
 /**
+ * HintDTO is one capability hint. ID is a closed token; attrs are machine keys only.
+ */
+export class HintDTO {
+    "id": string;
+    "attrs"?: { [_ in string]?: string };
+
+    /** Creates a new HintDTO instance. */
+    constructor($$source: Partial<HintDTO> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new HintDTO instance from a string or object.
+     */
+    static createFrom($$source: any = {}): HintDTO {
+        const $$createField1_0 = $$createType15;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("attrs" in $$parsedSource) {
+            $$parsedSource["attrs"] = $$createField1_0($$parsedSource["attrs"]);
+        }
+        return new HintDTO($$parsedSource as Partial<HintDTO>);
+    }
+}
+
+/**
  * InstalledApplicationDTO is one browsable installed application.
  */
 export class InstalledApplicationDTO {
@@ -717,6 +746,7 @@ export class ProfileDTO {
     "id": string;
     "name": string;
     "policies": PolicyDTO[];
+    "hints": HintDTO[];
 
     /** Creates a new ProfileDTO instance. */
     constructor($$source: Partial<ProfileDTO> = {}) {
@@ -729,6 +759,9 @@ export class ProfileDTO {
         if (!("policies" in $$source)) {
             this["policies"] = [];
         }
+        if (!("hints" in $$source)) {
+            this["hints"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -737,10 +770,14 @@ export class ProfileDTO {
      * Creates a new ProfileDTO instance from a string or object.
      */
     static createFrom($$source: any = {}): ProfileDTO {
-        const $$createField2_0 = $$createType16;
+        const $$createField2_0 = $$createType17;
+        const $$createField3_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("policies" in $$parsedSource) {
             $$parsedSource["policies"] = $$createField2_0($$parsedSource["policies"]);
+        }
+        if ("hints" in $$parsedSource) {
+            $$parsedSource["hints"] = $$createField3_0($$parsedSource["hints"]);
         }
         return new ProfileDTO($$parsedSource as Partial<ProfileDTO>);
     }
@@ -773,7 +810,7 @@ export class ProfileSaveDTO {
      * Creates a new ProfileSaveDTO instance from a string or object.
      */
     static createFrom($$source: any = {}): ProfileSaveDTO {
-        const $$createField2_0 = $$createType16;
+        const $$createField2_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("policies" in $$parsedSource) {
             $$parsedSource["policies"] = $$createField2_0($$parsedSource["policies"]);
@@ -1089,6 +1126,7 @@ export class SnapshotDTO {
     "recheckPending": boolean;
     "databaseError": string;
     "proxies": ProxyRowDTO[];
+    "hints": HintDTO[];
 
     /** Creates a new SnapshotDTO instance. */
     constructor($$source: Partial<SnapshotDTO> = {}) {
@@ -1134,6 +1172,9 @@ export class SnapshotDTO {
         if (!("proxies" in $$source)) {
             this["proxies"] = [];
         }
+        if (!("hints" in $$source)) {
+            this["hints"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -1142,10 +1183,14 @@ export class SnapshotDTO {
      * Creates a new SnapshotDTO instance from a string or object.
      */
     static createFrom($$source: any = {}): SnapshotDTO {
-        const $$createField13_0 = $$createType18;
+        const $$createField13_0 = $$createType21;
+        const $$createField14_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("proxies" in $$parsedSource) {
             $$parsedSource["proxies"] = $$createField13_0($$parsedSource["proxies"]);
+        }
+        if ("hints" in $$parsedSource) {
+            $$parsedSource["hints"] = $$createField14_0($$parsedSource["hints"]);
         }
         return new SnapshotDTO($$parsedSource as Partial<SnapshotDTO>);
     }
@@ -1207,7 +1252,10 @@ const $$createType11 = $Create.Array($$createType10);
 const $$createType12 = GuideEndpointDTO.createFrom;
 const $$createType13 = $Create.Array($$createType12);
 const $$createType14 = $Create.Array($Create.Any);
-const $$createType15 = PolicyDTO.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = ProxyRowDTO.createFrom;
-const $$createType18 = $Create.Array($$createType17);
+const $$createType15 = $Create.Map($Create.Any, $Create.Any);
+const $$createType16 = PolicyDTO.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = HintDTO.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = ProxyRowDTO.createFrom;
+const $$createType21 = $Create.Array($$createType20);

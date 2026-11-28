@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Events } from "@wailsio/runtime";
-import { Key01, Route, Trash01 } from "@untitledui/icons";
+import { RefreshCw01, Route } from "@untitledui/icons";
 import { InlineAlert } from "@/components/application/page-layout/inline-alert";
-import { ListPanel, ListRow } from "@/components/application/page-layout/list-panel";
+import { ListPanel } from "@/components/application/page-layout/list-panel";
 import { PageHeader } from "@/components/application/page-layout/page-header";
 import { PageShell } from "@/components/application/page-layout/page-shell";
 import { ScreenState } from "@/components/application/page-layout/screen-state";
-import { ProxyHealthBadge } from "@/components/application/proxy-health-badge/proxy-health-badge";
-import { ProxyListIcon } from "@/components/application/proxy-list-icon/proxy-list-icon";
+import { ProxyListRow } from "@/components/application/proxy-list-row/proxy-list-row";
 import { SuggestionBanner } from "@/components/application/setup-guide/suggestion-banner";
 import { Button } from "@/components/base/buttons/button";
+import { Tooltip } from "@/components/base/tooltip/tooltip";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { matchProxyGuide } from "@/utils/match-proxy-guide";
 import {
@@ -88,24 +88,26 @@ export function ProxiesPage() {
         <PageShell>
             <PageHeader
                 title="Proxies"
-                description="Local SOCKS5 or HTTP endpoints from your VPN apps."
+                description="Local SOCKS5 or HTTP endpoints from your VPN apps. Health shows whether each proxy can carry traffic."
                 actions={
                     !loading && rows.length > 0 ? (
                         <>
-                            <Button
-                                color="secondary"
-                                size="md"
-                                isLoading={headerBusy}
-                                onClick={() => {
-                                    setHeaderBusy(true);
-                                    void ProxiesService.Recheck()
-                                        .then(() => reload())
-                                        .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-                                        .finally(() => setHeaderBusy(false));
-                                }}
-                            >
-                                Recheck health
-                            </Button>
+                            <Tooltip title="Check every proxy again. Status updates when the check finishes.">
+                                <Button
+                                    color="secondary"
+                                    size="md"
+                                    iconLeading={RefreshCw01}
+                                    aria-label="Recheck health"
+                                    isLoading={headerBusy}
+                                    onClick={() => {
+                                        setHeaderBusy(true);
+                                        void ProxiesService.Recheck()
+                                            .then(() => reload())
+                                            .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+                                            .finally(() => setHeaderBusy(false));
+                                    }}
+                                />
+                            </Tooltip>
                             <Button color="primary" size="md" onClick={() => void EditorDialogsService.OpenProxy("", "")}>
                                 New proxy
                             </Button>
@@ -136,50 +138,21 @@ export function ProxiesPage() {
                 <ListPanel>
                     {rows.map((row) => {
                         const icon = iconByID.get(row.id);
-                        const rowBusy = busyID === row.id;
                         return (
-                            <ListRow
+                            <ProxyListRow
                                 key={row.id}
-                                leading={<ProxyListIcon installedPath={icon?.installedPath} kind={icon?.kind || row.kind} />}
-                                title={row.name || row.id}
-                                meta={
-                                    <span className="font-mono text-xs">
-                                        {row.kind}://{row.host}:{row.port}
-                                        {row.hasPassword ? " · password set" : " · no password"}
-                                    </span>
-                                }
-                                status={<ProxyHealthBadge health={healthByID.get(row.id)} />}
-                                actions={
-                                    <Button
-                                        color="secondary"
-                                        size="sm"
-                                        isDisabled={busyID !== null}
-                                        onClick={() => void EditorDialogsService.OpenProxy(row.id, "")}
-                                    >
-                                        Edit
-                                    </Button>
-                                }
-                                menu={[
-                                    ...(row.hasPassword
-                                        ? [
-                                              {
-                                                  id: "clear-password",
-                                                  label: "Clear password",
-                                                  icon: Key01,
-                                                  isDisabled: busyID !== null,
-                                                  onAction: () => void withBusy(row.id, () => ProxiesService.ClearPassword(row.id)),
-                                              },
-                                          ]
-                                        : []),
-                                    {
-                                        id: "delete",
-                                        label: "Delete",
-                                        icon: Trash01,
-                                        destructive: true,
-                                        isDisabled: busyID !== null || rowBusy,
-                                        onAction: () => void withBusy(row.id, () => ProxiesService.Delete(row.id)),
-                                    },
-                                ]}
+                                id={row.id}
+                                name={row.name}
+                                kind={icon?.kind || row.kind}
+                                host={row.host}
+                                port={row.port}
+                                health={healthByID.get(row.id)}
+                                hasPassword={row.hasPassword}
+                                installedPath={icon?.installedPath}
+                                actionsLocked={busyID !== null}
+                                isBusy={busyID === row.id}
+                                onClearPassword={() => void withBusy(row.id, () => ProxiesService.ClearPassword(row.id))}
+                                onDelete={() => void withBusy(row.id, () => ProxiesService.Delete(row.id))}
                             />
                         );
                     })}

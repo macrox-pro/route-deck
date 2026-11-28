@@ -224,7 +224,7 @@ func (d *EditorDialogs) FocusOpen() bool {
 	return false
 }
 
-func (d *EditorDialogs) open(kind, title, hashPath string, width, height int, resizable bool) error {
+func (d *EditorDialogs) open(kind, title, hashPath string, width, height, minWidth, minHeight int, resizable bool) error {
 	if d == nil || d.App == nil {
 		return fmt.Errorf("editor dialogs: not configured")
 	}
@@ -242,20 +242,35 @@ func (d *EditorDialogs) open(kind, title, hashPath string, width, height int, re
 
 	appearance := d.appearance
 
+	if minWidth <= 0 {
+		if resizable {
+			minWidth = 600
+		} else {
+			minWidth = width / 2
+		}
+	}
+	if minHeight <= 0 {
+		if resizable {
+			minHeight = 480
+		} else {
+			minHeight = height / 2
+		}
+	}
+
 	opts := application.WebviewWindowOptions{
 		Name:          "dialog-" + kind,
 		Title:         title,
 		Width:         width,
 		Height:        height,
-		MinWidth:      width / 2,
-		MinHeight:     height / 2,
+		MinWidth:      minWidth,
+		MinHeight:     minHeight,
 		DisableResize: !resizable,
 		Hidden:        true,
 		URL:           "/#" + hashPath,
-	}
-	if resizable {
-		opts.MinWidth = 600
-		opts.MinHeight = 480
+		Mac: application.MacWindow{
+			// Native traffic lights (not a sheet). Parent is disabled via SetEnabled only (ADR-0022).
+			TitleBar: application.MacTitleBarDefault,
+		},
 	}
 	opts = DialogWindowOptions(appearance, opts)
 	win := d.App.Window.NewWithOptions(opts)
@@ -316,9 +331,7 @@ func (d *EditorDialogs) open(kind, title, hashPath string, width, height int, re
 		d.mu.Unlock()
 	})
 
-	if d.Parent != nil {
-		d.Parent.AttachModal(win)
-	}
+	// Do not AttachModal: on macOS that presents a sheet without traffic lights (ADR-0022).
 	d.disableParentLocked()
 	win.Show().Focus()
 	return nil
@@ -388,7 +401,7 @@ func (s *EditorDialogsService) OpenProfile(id string) error {
 		title = "Edit Profile"
 		path = "/dialog/profile/" + url.PathEscape(id)
 	}
-	return s.Dialogs.open(DialogKindProfile, title, path, 760, 640, true)
+	return s.Dialogs.open(DialogKindProfile, title, path, 960, 640, 720, 520, true)
 }
 
 // OpenProxy opens or focuses the proxy editor.
@@ -409,7 +422,7 @@ func (s *EditorDialogsService) OpenProxy(id, guide string) error {
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
 	}
-	return s.Dialogs.open(DialogKindProxy, title, path, 480, 560, false)
+	return s.Dialogs.open(DialogKindProxy, title, path, 480, 560, 240, 280, false)
 }
 
 // OpenHelpers opens the helpers review dialog for an application.
@@ -421,7 +434,7 @@ func (s *EditorDialogsService) OpenHelpers(applicationID string) error {
 		return fmt.Errorf("editor dialogs: empty application id")
 	}
 	path := "/dialog/helpers/" + url.PathEscape(applicationID)
-	return s.Dialogs.open(DialogKindHelpers, "Review Helpers", path, 600, 560, true)
+	return s.Dialogs.open(DialogKindHelpers, "Review Helpers", path, 600, 560, 600, 480, true)
 }
 
 // SetTitle updates the native title of an open dialog kind (ADR-0014 name suffixes).

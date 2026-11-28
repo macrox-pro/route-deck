@@ -26,7 +26,7 @@ Helper discovery depth, one identity per bundle id, sync ConfirmHelpers, and edi
 
 ### Health
 
-Every proxy gets a TCP connect. SOCKS5 also runs the greeting, RFC1929 auth (`AuthenticationFailed` on failure), and a UDP ASSOCIATE request (`Available` on success, `TCPAvailableUDPUnavailable` on failure). HTTP proxies in this batch used TCP connect only and were never reported `AuthenticationFailed`; that HTTP probe is superseded by [ADR-0012](ADR-0012-http-connect-health.md) (CONNECT). Triggers: startup, proxy save, before Apply, Recheck, and every 30 seconds. Wake (`SystemDidWake`) and network change (`NetworkChanged`) set `RecheckPending` until a fresh check finishes.
+Every proxy gets a TCP connect. SOCKS5 also runs the greeting, RFC1929 auth (`AuthenticationFailed` on failure), and a UDP ASSOCIATE request (`Available` on success, `TCPAvailableUDPUnavailable` on failure). SOCKS5 TCP forwarding probe (CONNECT to `example.com:443` on a first dial, then UDP ASSOCIATE on a second dial) is superseded by [ADR-0021](ADR-0021-socks5-connect-health.md). HTTP proxies in this batch used TCP connect only and were never reported `AuthenticationFailed`; that HTTP probe is superseded by [ADR-0012](ADR-0012-http-connect-health.md) (CONNECT). Triggers: startup, proxy save, before Apply, Recheck, and every 30 seconds. Wake (`SystemDidWake`) and network change (`NetworkChanged`) set `RecheckPending` until a fresh check finishes.
 
 ### Rule compilation
 

@@ -14,7 +14,7 @@ Supersedes the helper-discovery depth and ConfirmHelpers additive behaviour of [
 
 ### Editor dialogs
 
-Profile create/edit, Proxy create/edit, and Review helpers each open in a separate Wails window (kinds: `profile`, `proxy`, `helpers`). One reused window per kind. Native frame (no Frameless). Parent main window is disabled with `SetEnabled` on every OS; `AttachModal` is also called (no-op on Linux). Dirty close asks `Dialog.Question` ("Discard changes?"). Bindings return immediately; dialogs save through existing services and emit `catalog.changed` so the main window refetches. Hash routes: `/#/dialog/profile/:id?`, `/#/dialog/proxy/:id?`, `/#/dialog/helpers/:appId`.
+Profile create/edit, Proxy create/edit, and Review helpers each open in a separate Wails window (kinds: `profile`, `proxy`, `helpers`). One reused window per kind. Native frame (no Frameless). Parent main window is disabled with `SetEnabled` on every OS. **`AttachModal` superseded by [ADR-0022](ADR-0022-editor-windows-no-sheet.md)** (macOS sheets hid traffic lights). Dirty close asks `Dialog.Question` ("Discard changes?"). Bindings return immediately; dialogs save through existing services and emit `catalog.changed` so the main window refetches. Hash routes: `/#/dialog/profile/:id?`, `/#/dialog/proxy/:id?`, `/#/dialog/helpers/:appId`.
 
 ### Helper groups and matching
 

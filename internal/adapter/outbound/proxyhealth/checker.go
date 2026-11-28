@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -15,8 +16,11 @@ import (
 	"github.com/macrox-pro/route-deck/internal/domain"
 )
 
-// httpConnectTarget is the CONNECT authority used for HTTP proxy health (ADR-0012).
-const httpConnectTarget = "example.com:443"
+// probeConnectTarget is the CONNECT authority for HTTP and SOCKS5 health (ADR-0012 / ADR-0021).
+const probeConnectTarget = "example.com:443"
+
+const probeConnectHost = "example.com"
+const probeConnectPort = 443
 
 // Checker implements port.ProxyHealthChecker.
 type Checker struct {
@@ -38,18 +42,19 @@ func (c *Checker) Check(ctx context.Context, endpoint domain.ProxyEndpoint, pass
 		return "", fmt.Errorf("proxy health: %w", err)
 	}
 	addr := net.JoinHostPort(endpoint.Host, fmt.Sprintf("%d", endpoint.Port))
-	dialer := net.Dialer{Timeout: c.timeout()}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return domain.ProxyHealthUnavailable, nil
-	}
-	defer func() { _ = conn.Close() }()
+	timeout := c.timeout()
+	dialer := net.Dialer{Timeout: timeout}
 
 	switch endpoint.Kind {
 	case domain.ProxyKindHTTP:
-		return checkHTTP(conn, endpoint.Username, password, c.timeout())
+		conn, err := dialer.DialContext(ctx, "tcp", addr)
+		if err != nil {
+			return domain.ProxyHealthUnavailable, nil
+		}
+		defer func() { _ = conn.Close() }()
+		return checkHTTP(conn, endpoint.Username, password, timeout)
 	case domain.ProxyKindSOCKS5:
-		return checkSOCKS5(ctx, conn, endpoint.Username, password)
+		return c.checkSOCKS5(ctx, dialer, addr, endpoint.Username, password)
 	default:
 		return domain.ProxyHealthUnknown, fmt.Errorf("proxy health: unknown kind %q", endpoint.Kind)
 	}
@@ -60,9 +65,9 @@ func checkHTTP(conn net.Conn, username string, password []byte, timeout time.Dur
 
 	var req strings.Builder
 	req.WriteString("CONNECT ")
-	req.WriteString(httpConnectTarget)
+	req.WriteString(probeConnectTarget)
 	req.WriteString(" HTTP/1.1\r\nHost: ")
-	req.WriteString(httpConnectTarget)
+	req.WriteString(probeConnectTarget)
 	req.WriteString("\r\n")
 	if username != "" || len(password) > 0 {
 		cred := username + ":" + string(password)
@@ -111,49 +116,146 @@ func parseHTTPStatusLine(line string) (int, bool) {
 	return code, true
 }
 
-func checkSOCKS5(ctx context.Context, conn net.Conn, username string, password []byte) (domain.ProxyHealth, error) {
-	_ = ctx
-	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-	methods := []byte{0x00}
-	if username != "" {
-		methods = []byte{0x02, 0x00}
+// SOCKS5 health follows RFC 1928. CONNECT and UDP ASSOCIATE cannot share one TCP
+// session after a successful CONNECT, so this check uses two dials.
+func (c *Checker) checkSOCKS5(ctx context.Context, dialer net.Dialer, addr, username string, password []byte) (domain.ProxyHealth, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("proxy health: %w", err)
 	}
-	greeting := append([]byte{0x05, byte(len(methods))}, methods...)
-	if _, err := conn.Write(greeting); err != nil {
+	timeout := c.timeout()
+
+	conn1, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
 		return domain.ProxyHealthUnavailable, nil
 	}
-	resp := make([]byte, 2)
-	if _, err := conn.Read(resp); err != nil {
+	_ = conn1.SetDeadline(time.Now().Add(timeout))
+	if health, ok := socks5Handshake(conn1, username, password); !ok {
+		_ = conn1.Close()
+		return health, nil
+	}
+	if health, ok := socks5TCPConnect(conn1); !ok {
+		_ = conn1.Close()
+		return health, nil
+	}
+	_ = conn1.Close()
+
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("proxy health: %w", err)
+	}
+
+	conn2, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
 		return domain.ProxyHealthUnavailable, nil
 	}
-	if resp[0] != 0x05 {
-		return domain.ProxyHealthUnavailable, nil
+	defer func() { _ = conn2.Close() }()
+	_ = conn2.SetDeadline(time.Now().Add(timeout))
+	if health, ok := socks5Handshake(conn2, username, password); !ok {
+		return health, nil
 	}
-	switch resp[1] {
-	case 0x00:
-		// no auth
-	case 0x02:
-		if err := socks5UserPass(conn, username, password); err != nil {
-			return domain.ProxyHealthAuthenticationFailed, nil
-		}
-	case 0xFF:
-		return domain.ProxyHealthAuthenticationFailed, nil
-	default:
-		return domain.ProxyHealthUnavailable, nil
-	}
-	// UDP ASSOCIATE request: CMD=0x03, RSV=0, ATYP=1, ADDR=0.0.0.0, PORT=0
+
+	// UDP ASSOCIATE request per RFC 1928 CMD=0x03.
 	udpReq := []byte{0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0}
-	if _, err := conn.Write(udpReq); err != nil {
+	if _, err := conn2.Write(udpReq); err != nil {
 		return domain.ProxyHealthTCPAvailableUDPUnavailable, nil
 	}
 	udpResp := make([]byte, 10)
-	n, err := conn.Read(udpResp)
+	n, err := conn2.Read(udpResp)
 	if err != nil || n < 2 || udpResp[1] != 0x00 {
 		return domain.ProxyHealthTCPAvailableUDPUnavailable, nil
 	}
 	return domain.ProxyHealthAvailable, nil
 }
 
+// socks5Handshake performs RFC 1928 §3 method negotiation (and RFC 1929 user/pass when selected).
+// ok true means proceed; ok false means return health with a nil error.
+func socks5Handshake(conn net.Conn, username string, password []byte) (domain.ProxyHealth, bool) {
+	methods := []byte{0x00}
+	if username != "" {
+		methods = []byte{0x02, 0x00}
+	}
+	greeting := append([]byte{0x05, byte(len(methods))}, methods...)
+	if _, err := conn.Write(greeting); err != nil {
+		return domain.ProxyHealthUnavailable, false
+	}
+	resp := make([]byte, 2)
+	if _, err := conn.Read(resp); err != nil {
+		return domain.ProxyHealthUnavailable, false
+	}
+	if resp[0] != 0x05 {
+		return domain.ProxyHealthUnavailable, false
+	}
+	switch resp[1] {
+	case 0x00:
+		return "", true
+	case 0x02:
+		if err := socks5UserPass(conn, username, password); err != nil {
+			return domain.ProxyHealthAuthenticationFailed, false
+		}
+		return "", true
+	case 0xFF:
+		return domain.ProxyHealthAuthenticationFailed, false
+	default:
+		return domain.ProxyHealthUnavailable, false
+	}
+}
+
+// socks5TCPConnect sends RFC 1928 CONNECT (CMD=0x01) to probeConnectTarget as ATYP
+// DOMAINNAME, reads the reply, and returns without sending payload.
+// ok true means CONNECT succeeded; ok false means return health with a nil error.
+func socks5TCPConnect(conn net.Conn) (domain.ProxyHealth, bool) {
+	host := []byte(probeConnectHost)
+	req := make([]byte, 0, 4+1+len(host)+2)
+	req = append(req, 0x05, 0x01, 0x00, 0x03, byte(len(host)))
+	req = append(req, host...)
+	req = append(req, byte(probeConnectPort>>8), byte(probeConnectPort&0xff))
+	if _, err := conn.Write(req); err != nil {
+		return domain.ProxyHealthUnavailable, false
+	}
+	if !socks5ReadReplyOK(conn) {
+		return domain.ProxyHealthUnavailable, false
+	}
+	return "", true
+}
+
+// socks5ReadReplyOK reads an RFC 1928 reply (VER/REP/RSV/ATYP/BND.ADDR/BND.PORT).
+// Returns true only when VER is 5 and REP is 0x00.
+func socks5ReadReplyOK(conn net.Conn) bool {
+	head := make([]byte, 4)
+	if _, err := io.ReadFull(conn, head); err != nil {
+		return false
+	}
+	if head[0] != 0x05 {
+		return false
+	}
+	rep := head[1]
+	switch head[3] {
+	case 0x01:
+		buf := make([]byte, 6)
+		if _, err := io.ReadFull(conn, buf); err != nil {
+			return false
+		}
+	case 0x03:
+		lenBuf := make([]byte, 1)
+		if _, err := io.ReadFull(conn, lenBuf); err != nil {
+			return false
+		}
+		n := int(lenBuf[0])
+		rest := make([]byte, n+2)
+		if _, err := io.ReadFull(conn, rest); err != nil {
+			return false
+		}
+	case 0x04:
+		buf := make([]byte, 18)
+		if _, err := io.ReadFull(conn, buf); err != nil {
+			return false
+		}
+	default:
+		return false
+	}
+	return rep == 0x00
+}
+
+// socks5UserPass performs RFC 1929 username/password authentication.
 func socks5UserPass(conn net.Conn, username string, password []byte) error {
 	u := []byte(username)
 	p := password

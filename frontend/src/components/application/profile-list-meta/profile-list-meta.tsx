@@ -2,7 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/base/badges/badges";
 import { appBundlePath } from "@/utils/app-bundle-path";
 import { loadAppIcon } from "@/utils/load-app-icon";
-import type { PolicyDTO, ProcessIdentityDTO } from "@bindings/github.com/macrox-pro/route-deck/internal/adapter/inbound/wails";
+import type {
+    ApplicationDTO,
+    PolicyDTO,
+    ProcessIdentityDTO,
+} from "@bindings/github.com/macrox-pro/route-deck/internal/adapter/inbound/wails";
 
 function countActions(policies: PolicyDTO[]) {
     let proxy = 0;
@@ -68,41 +72,88 @@ function ProfileIconStack({ paths }: { paths: string[] }) {
     );
 }
 
+/** Main-app bundle paths only (helper process identities are skipped). */
+function mainAppIconPaths(
+    policies: PolicyDTO[],
+    processes: ProcessIdentityDTO[],
+    applications: ApplicationDTO[],
+): string[] {
+    const processByID = new Map(processes.map((process) => [process.id, process]));
+    const appBundleByID = new Map(applications.map((app) => [app.id, app.bundleId]));
+    const seen = new Set<string>();
+    const paths: string[] = [];
+    for (const policy of policies ?? []) {
+        const process = processByID.get(policy.processId);
+        if (!process) {
+            continue;
+        }
+        const appBundle = appBundleByID.get(process.applicationId);
+        // Main app identity shares the application bundle id; helpers use a nested bundle.
+        if (!appBundle || process.bundleId !== appBundle) {
+            continue;
+        }
+        const bundle = appBundlePath(process.path);
+        if (!bundle || seen.has(bundle)) {
+            continue;
+        }
+        seen.add(bundle);
+        paths.push(bundle);
+        if (paths.length >= 3) {
+            break;
+        }
+    }
+    return paths;
+}
+
+function mainAppCount(
+    policies: PolicyDTO[],
+    processes: ProcessIdentityDTO[],
+    applications: ApplicationDTO[],
+): number {
+    const processByID = new Map(processes.map((process) => [process.id, process]));
+    const appBundleByID = new Map(applications.map((app) => [app.id, app.bundleId]));
+    const seen = new Set<string>();
+    for (const policy of policies ?? []) {
+        const process = processByID.get(policy.processId);
+        if (!process) {
+            continue;
+        }
+        const appBundle = appBundleByID.get(process.applicationId);
+        if (!appBundle || process.bundleId !== appBundle) {
+            continue;
+        }
+        if (!seen.has(process.applicationId)) {
+            seen.add(process.applicationId);
+        }
+    }
+    return seen.size;
+}
+
 export function ProfileListMeta({
     name,
     policies,
     processes,
+    applications,
     isDesired,
     isApplied,
 }: {
     name: string;
     policies: PolicyDTO[];
     processes: ProcessIdentityDTO[];
+    applications: ApplicationDTO[];
     isDesired: boolean;
     isApplied: boolean;
 }) {
     const counts = countActions(policies);
-    const iconPaths = useMemo(() => {
-        const processByID = new Map(processes.map((process) => [process.id, process]));
-        const seen = new Set<string>();
-        const paths: string[] = [];
-        for (const policy of policies ?? []) {
-            const process = processByID.get(policy.processId);
-            const bundle = appBundlePath(process?.path);
-            if (!bundle || seen.has(bundle)) {
-                continue;
-            }
-            seen.add(bundle);
-            paths.push(bundle);
-            if (paths.length >= 3) {
-                break;
-            }
-        }
-        return paths;
-    }, [policies, processes]);
-
-    const uniqueProcesses = new Set((policies ?? []).map((p) => p.processId)).size;
-    const extra = Math.max(0, uniqueProcesses - iconPaths.length);
+    const iconPaths = useMemo(
+        () => mainAppIconPaths(policies, processes, applications),
+        [applications, policies, processes],
+    );
+    const appTotal = useMemo(
+        () => mainAppCount(policies, processes, applications),
+        [applications, policies, processes],
+    );
+    const extra = Math.max(0, appTotal - iconPaths.length);
     const policyTotal = (policies ?? []).length;
 
     return (
@@ -112,18 +163,20 @@ export function ProfileListMeta({
                 {extra > 0 ? <span className="text-xs text-tertiary">+{extra}</span> : null}
             </div>
             <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-primary">{name}</p>
-                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <p className="truncate text-sm font-semibold text-primary">{name}</p>
                     {isDesired ? (
                         <Badge color="brand" size="sm" type="pill-color">
                             Desired
                         </Badge>
                     ) : null}
                     {isApplied ? (
-                        <Badge color="gray" size="sm" type="modern">
+                        <Badge color="success" size="sm" type="pill-color">
                             Applied
                         </Badge>
                     ) : null}
+                </div>
+                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
                     {counts.proxy > 0 ? (
                         <Badge color="gray" size="sm" type="pill-color">
                             Proxy {counts.proxy}

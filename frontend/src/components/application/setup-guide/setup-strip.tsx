@@ -89,6 +89,7 @@ export function SetupStrip({ refreshKey }: { refreshKey?: number }) {
             </div>
             <ProgressSteps
                 orientation="horizontal"
+                compact
                 steps={steps}
                 onSelect={(id: ProgressStepId) => void UtilityWindowsService.OpenGuides(id)}
             />
